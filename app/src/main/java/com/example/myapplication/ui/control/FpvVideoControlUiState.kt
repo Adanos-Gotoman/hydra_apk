@@ -1,0 +1,35 @@
+package com.example.myapplication.ui.control
+
+data class FrequencyBand(
+    val name: String,
+    val frequencies: List<Int> = emptyList(),
+)
+
+data class FpvVideoControlUiState(
+    val selectedReceiver: String = "VRX-1",
+    val receiversList: List<String> = listOf("VRX-1"),
+    val isReceiverDropdownExpanded: Boolean = false,
+    val selectedPowerPreset: String = "PWR-3",
+    val availablePowerPresets: List<String> = listOf("PWR-1", "PWR-2", "PWR-3"),
+    val amplifierSliderPosition: Float = 0f,
+    val amplifierWattageReadout: String = "0,0 Вт",
+    val selectedBand: String = "",
+    val selectedChannelIndex: Int = 0,
+    val selectedFrequency: Int = 0,
+    val activeChannelText: String = "---",
+    val isFrequencyGridVisible: Boolean = false,
+    val frequencyBands: List<FrequencyBand> = DEFAULT_EMPTY_BANDS,
+) {
+    companion object {
+        val DEFAULT_EMPTY_BANDS: List<FrequencyBand> = listOf(
+            FrequencyBand("A"),
+            FrequencyBand("B"),
+            FrequencyBand("E"),
+            FrequencyBand("F"),
+            FrequencyBand("X"),
+            FrequencyBand("U"),
+            FrequencyBand("O"),
+            FrequencyBand("R"),
+        )
+    }
+}
