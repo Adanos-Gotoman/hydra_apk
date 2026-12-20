@@ -1,7 +1,5 @@
 package com.example.myapplication.ui.control
 
-import android.net.Uri
-import android.util.Patterns
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,13 +27,7 @@ internal fun NetworkDialog(receiverNames: List<String>, initial: List<String>, d
     var streams by remember { mutableStateOf(initial) }
     var separate by remember { mutableStateOf(initial.size > 1) }
     val active = if (separate) streams else streams.take(1)
-    fun validUrl(stream: String): Boolean {
-        val uri = Uri.parse(stream)
-        return (stream.isEmpty() || (uri.scheme == "rtsp" && !uri.host.isNullOrBlank() &&
-            uri.userInfo == null && uri.query == null && uri.fragment == null && stream.none { it.isWhitespace() }))
-    }
-    val valid = Patterns.IP_ADDRESS.matcher(address).matches() && ':' !in address &&
-        active.all(::validUrl) && (!separate || active.count { it.isNotEmpty() } >= 2)
+    val settings = validateNetwork(address, active)
     AlertDialog(onDismissRequest = dismiss, title = { Text("Сеть и видео") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Row {
@@ -55,10 +47,14 @@ internal fun NetworkDialog(receiverNames: List<String>, initial: List<String>, d
                     streams = streams.toMutableList().also { it[index] = value.trim() }
                 }, singleLine = true, label = { Text(if (separate) "RTSP ${receiverNames[index]}" else "RTSP H.264") })
             }
-            Text("Без логина, пароля и параметров. Для отдельных потоков заполните хотя бы два адреса.")
+            when {
+                settings.error != null -> Text(settings.error, color = MaterialTheme.colorScheme.error)
+                settings.urls == listOf("") -> Text("Без видео. Будет сохранён только адрес ESP32, отдельные потоки отключатся.")
+                else -> Text("RTSP без логина, пароля и параметров.")
+            }
         }
     }, confirmButton = {
-        TextButton(enabled = valid, onClick = { save(address,active) }) { Text("Применить") }
+        TextButton(enabled = settings.error == null, onClick = { save(address, settings.urls) }) { Text("Применить") }
     }, dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } })
 }
 
