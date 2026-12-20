@@ -14,9 +14,10 @@ for (name in listOf("espBuild","espUpload","espMonitor")) {
                 if(port != null) args("--upload-port", port)
             }
             else -> {
-                args("device", "monitor", "-b", "115200")
-                if(port != null) args("--port", port)
-                standardInput = System.`in`
+                val python = if (System.getProperty("os.name").startsWith("Windows")) "python.exe" else "python"
+                executable(hydraPio.resolveSibling(python).absolutePath)
+                args("-u", "tools/monitor.py")
+                if (port != null) args(port)
             }
         }
     }
