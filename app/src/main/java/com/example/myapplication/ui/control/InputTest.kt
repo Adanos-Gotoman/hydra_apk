@@ -155,7 +155,7 @@ private fun TestPanel(title: String, modifier: Modifier, content: @Composable Co
 @Composable
 private fun DeviceList(modifier: Modifier) {
     val devices = remember {
-        InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
+        InputDevice.getDeviceIds().asList().mapNotNull { InputDevice.getDevice(it) }
             .sortedByDescending { it.supportsSource(InputDevice.SOURCE_JOYSTICK) }
     }
     TestPanel("${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}", modifier) {
