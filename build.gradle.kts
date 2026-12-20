@@ -9,7 +9,7 @@ apply(from = "firmware/hydra.gradle.kts")
 
 val rcPython = file("firmware/.venv/" + if (System.getProperty("os.name").startsWith("Windows")) "Scripts/python.exe" else "bin/python")
 val rcSerial = providers.gradleProperty("rcSerial").orNull
-for (taskName in listOf("rcDebug", "rcLive")) {
+for (taskName in listOf("rcDebug", "rcLive", "rcAxes")) {
     tasks.register<Exec>(taskName) {
         group = "hydra"
         description = if (taskName == "rcLive") "Stream HYDRA_RC via ADB" else "Collect a local RC diagnostic report"
@@ -20,5 +20,6 @@ for (taskName in listOf("rcDebug", "rcLive")) {
         args("-u", "tools/rc_debug.py")
         if (rcSerial != null) args("--serial", rcSerial)
         if (taskName == "rcLive") args("--live")
+        if (taskName == "rcAxes") args("--axes")
     }
 }

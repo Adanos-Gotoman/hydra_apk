@@ -103,6 +103,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--axes", action="store_true")
     args = parser.parse_args()
     exe = find_adb()
     if not exe:
@@ -115,10 +116,14 @@ def main():
         return call("-s", target, *cmd)
     if args.live:
         return subprocess.call([exe, "-s", target, "logcat", "-v", "time", "-T", "1", "HYDRA_RC:I", "*:S"])
-    report = collect(adb)
+    if args.axes:
+        from rc_axes import collect_axes
+        report = collect_axes(adb)
+    else:
+        report = collect(adb)
     if adb("get-state").strip() != "device":
         raise ValueError("Пульт отключён во время проверки.")
-    path = ROOT / "build" / "reports" / "hydra" / "rc-debug.txt"
+    path = ROOT / "build" / "reports" / "hydra" / ("rc-axes.txt" if args.axes else "rc-debug.txt")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(report, encoding="utf-8")
     print(report)
