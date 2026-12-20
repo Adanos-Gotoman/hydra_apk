@@ -46,11 +46,13 @@ def prepare():
         file.write_text(text.replace(before, after), encoding="utf-8")
 
     modify(usb, "protected boolean mRunning;", "protected volatile boolean mRunning;")
+    modify(usb, "protected boolean mFrozen;", "protected volatile boolean mFrozen;")
     modify(usb, "public int writeReport(byte[] report, boolean feature) {",
            "public int writeReport(byte[] report, boolean feature) {\n        if (getVendorId() == 0x2ca3) return -1;")
     modify(usb, "int packetSize = mInputEndpoint.getMaxPacketSize();", """
             if (getVendorId() == 0x2ca3) {
-                try (android.hardware.usb.UsbRequest request = new android.hardware.usb.UsbRequest()) {
+                android.hardware.usb.UsbRequest request = new android.hardware.usb.UsbRequest();
+                try {
                     if (!request.initialize(mConnection, mInputEndpoint)) throw new IllegalStateException();
                     com.example.myapplication.SdlTestActivity.usbState = 1;
                     java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocateDirect(mInputEndpoint.getMaxPacketSize());
@@ -79,6 +81,8 @@ def prepare():
                     if (pending) request.cancel();
                 } catch (RuntimeException error) {
                     com.example.myapplication.SdlTestActivity.usbState = -2;
+                } finally {
+                    request.close();
                 }
                 return;
             }
@@ -106,9 +110,9 @@ def prepare():
             HydraReport report;
             if (joystick && hydra_decode(data, size, &report)) {
                 Uint64 now = SDL_GetTicksNS();
+                SDL_PropertiesID props = SDL_GetGlobalProperties();
                 for (int i = 0; i < 6; ++i) SDL_SendJoystickAxis(now, joystick, (Uint8)i, report.axes[i]);
                 for (int i = 0; i < 16; ++i) SDL_SendJoystickButton(now, joystick, (Uint8)i, (report.buttons & (1u << i)) != 0);
-                SDL_PropertiesID props = SDL_GetGlobalProperties();
                 SDL_SetNumberProperty(props, "hydra.frames", SDL_GetNumberProperty(props, "hydra.frames", 0) + 1);
             }
             continue;
