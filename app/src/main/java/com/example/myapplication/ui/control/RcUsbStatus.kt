@@ -21,6 +21,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeoutException
 
 @Composable
 internal fun RcUsbStatus(monitor: InputMonitor) {
@@ -61,13 +63,15 @@ internal fun RcUsbStatus(monitor: InputMonitor) {
 
 private data class Port(val device: UsbDevice, val usb: UsbInterface, val input: UsbEndpoint)
 
-private fun Port.choice() = UsbChoice(device.deviceId, device.productId, usb.id, input.address)
+private fun Port.choice() = UsbChoice(device.deviceId, device.productId, usb.id, input.address, input.type == UsbConstants.USB_ENDPOINT_XFER_INT)
 
 private fun UsbInterface.endpoints() = List(endpointCount) { getEndpoint(it) }
 private fun UsbDevice.interfaces() = List(interfaceCount) { getInterface(it) }
-private fun UsbEndpoint.bulkIn() = direction == UsbConstants.USB_DIR_IN && type == UsbConstants.USB_ENDPOINT_XFER_BULK
 private fun UsbDevice.ports() = interfaces().filter { it.alternateSetting == 0 }.flatMap { usb ->
-    usb.endpoints().filter { it.bulkIn() }.map { Port(this, usb, it) }
+    usb.endpoints().filter {
+        it.direction == UsbConstants.USB_DIR_IN && (it.type == UsbConstants.USB_ENDPOINT_XFER_BULK ||
+            (productId == 0x1501 && usb.id == 0 && it.address == 0x81 && it.type == UsbConstants.USB_ENDPOINT_XFER_INT))
+    }.map { Port(this, usb, it) }
 }
 
 private fun Int.hex(width: Int = 2) = toString(16).uppercase().padStart(width, '0')
@@ -102,7 +106,8 @@ private fun UsbPicker(context: Context, status: String, dismiss: () -> Unit, sel
                 }
                 for (port in device.ports()) {
                     TextButton(onClick = { select(port.choice()) }) {
-                        Text("Читать IF ${port.usb.id}  •  Bulk IN 0x${port.input.address.hex()}")
+                        val kind = if (port.choice().interrupt) "Interrupt" else "Bulk"
+                        Text("${device.productId.hex(4)} • Читать IF ${port.usb.id} • $kind IN 0x${port.input.address.hex()}")
                     }
                 }
             }
@@ -114,8 +119,8 @@ private fun UsbPicker(context: Context, status: String, dismiss: () -> Unit, sel
         } })
 }
 
-private suspend fun permit(context: Context, manager: UsbManager, device: UsbDevice): Boolean {
-    if (manager.hasPermission(device)) return true
+private suspend fun permit(context: Context, manager: UsbManager, device: UsbDevice): String? {
+    if (manager.hasPermission(device)) return null
     val action = "${context.packageName}.USB_RC_${SystemClock.elapsedRealtimeNanos()}"
     val answer = CompletableDeferred<Unit>()
     val receiver = object : BroadcastReceiver() {
@@ -127,9 +132,24 @@ private suspend fun permit(context: Context, manager: UsbManager, device: UsbDev
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
     ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
     try {
-        manager.requestPermission(device, intent)
-        withTimeoutOrNull(45000L) { answer.await() }
-        return manager.hasPermission(device)
+        try {
+            manager.requestPermission(device, intent)
+        } catch (_: SecurityException) {
+            return "Android запретил запрос USB"
+        }
+        val started = SystemClock.elapsedRealtime()
+        while (true) {
+            val current = manager.deviceList[device.deviceName]
+            val result = usbPermission(
+                present = current?.deviceId == device.deviceId && current.productId == device.productId,
+                granted = current != null && manager.hasPermission(current),
+                answered = answer.isCompleted,
+                elapsed = SystemClock.elapsedRealtime() - started
+            )
+            if (result == UsbAccess.GRANTED) return null
+            if (result != UsbAccess.WAIT) return result.text
+            delay(200)
+        }
     } finally {
         context.unregisterReceiver(receiver)
         intent.cancel()
@@ -148,17 +168,17 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
         return showPicker()
     }
     status("Запрос доступа USB…")
-    if (!permit(context, manager, device)) return status("Нет разрешения USB")
+    permit(context, manager, device)?.let { return status("${device.productId.hex(4)} • $it") }
     val current = manager.djiDevices().singleOrNull { it.deviceId == device.deviceId && it.productId == device.productId }
         ?: return status("USB изменился • повторите запуск")
     val ports = current.ports()
     val choice = chooseUsb(ports.map { it.choice() }, selected)
     val port = ports.singleOrNull { it.choice() == choice }
     if (port == null) {
-        status(if (ports.isEmpty()) "Нет входов Bulk IN" else "Выберите вход USB")
+        status(if (ports.isEmpty()) "Нет совместимых входов" else "Выберите вход USB")
         return showPicker()
     }
-    val label = "IF ${port.usb.id} • 0x${port.input.address.hex()}"
+    val label = "${device.productId.hex(4)} • IF ${port.usb.id}"
     status("Открытие $label…")
     withContext(Dispatchers.IO) {
         val connection = manager.openDevice(port.device)
@@ -167,18 +187,21 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
             // Never displace a system driver or write to the controller.
             if (!connection.claimInterface(port.usb, false))
                 return@withContext withContext(Dispatchers.Main) { status("$label занят или недоступен") }
+            val incoming = if (port.choice().interrupt) InterruptReader(connection, port.input) else null
             try {
                 val data = ByteArray(16384)
-                var decoder = RcDecoder()
+                val decoder = RcDecoder()
                 val batch = mutableListOf<RcFrame>()
                 var bytes = 0L
+                var received = 0L
                 var lastFrame = 0L
                 var report = 0L
                 while (isActive) {
-                    val n = connection.bulkTransfer(port.input, data, data.size, 150)
+                    val n = incoming?.read(data) ?: connection.bulkTransfer(port.input, data, data.size, 150)
                     val now = SystemClock.elapsedRealtime()
                     if (n > 0) {
                         bytes += n
+                        received = now
                         decoder.feed(data, n) { batch.add(it) }
                     } else delay(15)
                     if (batch.isNotEmpty()) {
@@ -196,16 +219,19 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
                         }
                         val live = lastFrame != 0L && now - lastFrame < 1000
                         if (!live && lastFrame != 0L) {
-                            decoder = RcDecoder()
+                            decoder.discardFragment()
                             lastFrame = 0L
                         }
                         withContext(Dispatchers.Main) {
                             if (!live) {
                                 monitor.release()
-                                monitor.device = "Ожидание данных пульта"
+                                monitor.device = "$label • $bytes Б • DUML ${decoder.packets} • RC ${decoder.rcPackets}"
                             }
+
                             status(when {
-                                live -> "$label • кадры RC • $bytes Б"
+                                live -> "$bytes Б • DUML ${decoder.packets} • RC ${decoder.rcPackets}"
+                                bytes > 0 && now - received > 1500 -> "$label • поток остановился"
+                                decoder.rcPackets > 0 -> "$label • нет свежих осей"
                                 bytes > 0 -> "$bytes Б • нет кадров RC"
                                 else -> "$label • нет данных"
                             })
@@ -213,10 +239,47 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
                     }
                 }
             } finally {
+                incoming?.close()
                 connection.releaseInterface(port.usb)
             }
         } finally {
             connection.close()
         }
+    }
+}
+
+// Exactly one outstanding interrupt request. Timeouts leave it queued.
+private class InterruptReader(private val connection: UsbDeviceConnection, private val ep: UsbEndpoint) {
+    private val request = UsbRequest()
+    private val buffer = ByteBuffer.allocateDirect(ep.maxPacketSize.coerceIn(1, 16384))
+    private var pending = false
+    private var initialized = false
+
+    fun read(out: ByteArray): Int {
+        if (!initialized) {
+            check(request.initialize(connection, ep))
+            initialized = true
+        }
+        if (!pending) {
+            buffer.clear()
+            check(request.queue(buffer))
+            pending = true
+        }
+        val completed = try {
+            connection.requestWait(150L)
+        } catch (_: TimeoutException) {
+            return 0
+        }
+        check(completed === request)
+        pending = false
+        val size = buffer.position()
+        buffer.flip()
+        buffer.get(out, 0, size)
+        return size
+    }
+
+    fun close() {
+        if (pending) request.cancel()
+        request.close()
     }
 }

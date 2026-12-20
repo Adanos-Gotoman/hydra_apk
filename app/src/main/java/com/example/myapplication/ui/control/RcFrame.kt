@@ -23,13 +23,23 @@ internal data class RcFrame(val axes: List<Int>, val keys: Int, val mode: Int, v
     }
 }
 
-// Bounded rolling window. A bad length or checksum never consumes the following frame.
+// Bound the window to the ten-bit DUML length. Keep fragments across USB reads.
 internal class RcDecoder {
-    private val ring = IntArray(30)
+    var packets = 0L
+        private set
+    var rcPackets = 0L
+        private set
+    private val ring = IntArray(1024)
     private var head = 0
     private var size = 0
-    private fun byte(index: Int) = ring[(head + index) % ring.size]
+    private fun byte(index: Int) = ring[(head + index) and 1023]
     private fun word(index: Int) = byte(index) or (byte(index + 1) shl 8)
+    private fun skip(n: Int) {
+        head = (head + n) and 1023
+        size -= n
+    }
+
+    fun discardFragment() { size = 0 }
 
     private fun checksum(length: Int, seed: Int, poly: Int): Int {
         var crc = seed
@@ -43,17 +53,34 @@ internal class RcDecoder {
     fun feed(data: ByteArray, length: Int, emit: (RcFrame) -> Unit) {
         require(length in 0..data.size)
         for (i in 0 until length) {
-            ring[head] = data[i].toInt() and 255
-            head = (head + 1) % ring.size
-            if (size < ring.size) size++
-            if (size < ring.size || byte(0) != 0x55 || word(1) != 0x041e ||
-                byte(9) != 6 || byte(10) != 5 || byte(8) and 7 != 0) continue
-            if (checksum(3, 0x77, 0x8c) != byte(3) || checksum(28, 0x3692, 0x8408) != word(28)) continue
-            val axes = listOf(22, 20, 16, 18, 24, 26).map { word(it) - 1024 }
-            val delta = (byte(15) ushr 1) and 31
-            emit(RcFrame(axes, word(11) or (byte(13) shl 16), byte(13) and 3,
-                if (byte(15) and 64 != 0) -delta else delta))
-            size = 0
+            ring[(head + size) and 1023] = data[i].toInt() and 255
+            size++
+            while (size >= 4) {
+                val n = word(1) and 1023
+                if (byte(0) != 0x55 || byte(2) ushr 2 != 1 || n < 13 ||
+                    checksum(3, 0x77, 0x8c) != byte(3)) {
+                    skip(1)
+                    continue
+                }
+                if (size < n) break
+                if (checksum(n - 2, 0x3692, 0x8408) != word(n - 2)) {
+                    skip(1)
+                    continue
+                }
+                packets++
+                if (byte(9) == 6 && byte(10) == 5) {
+                    rcPackets++
+                    if (n == 30 && byte(8) and 7 == 0) emit(decode())
+                }
+                skip(n)
+            }
         }
+    }
+
+    private fun decode(): RcFrame {
+        val axes = listOf(22, 20, 16, 18, 24, 26).map { word(it) - 1024 }
+        val delta = (byte(15) ushr 1) and 31
+        return RcFrame(axes, word(11) or (byte(13) shl 16), byte(13) and 3,
+            if (byte(15) and 64 != 0) -delta else delta)
     }
 }
