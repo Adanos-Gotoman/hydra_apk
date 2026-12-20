@@ -47,17 +47,28 @@ internal fun DeveloperScreen(
             }
         }
         if (test) {
-            var dji by remember { mutableStateOf(false) }
-            val sdkMonitor = remember { InputMonitor() }
-            if (hasDjiSdk) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { dji = false }) { Text("Android", color = if (!dji) Color.White else Color.Gray) }
-                    TextButton(onClick = { dji = true }) { Text("DJI SDK", color = if (dji) Color.White else Color.Gray) }
-                    if (dji) DjiStatus(sdkMonitor)
+            var source by remember { mutableStateOf(InputSource.ANDROID) }
+            val usb = remember { InputMonitor() }
+            val sdk = remember { InputMonitor() }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (choice in InputSource.entries) {
+                    if (choice == InputSource.SDK && !hasDjiSdk) continue
+                    TextButton(onClick = { source = choice }) {
+                        Text(choice.label, color = if (choice == source) Color.White else Color.Gray)
+                    }
+                }
+                when (source) {
+                    InputSource.USB -> RcUsbStatus(usb)
+                    InputSource.SDK -> DjiStatus(sdk)
+                    InputSource.ANDROID -> Unit
                 }
             }
-            androidx.compose.runtime.key(dji) {
-                InputTest(if (dji) sdkMonitor else monitor, dji)
+            androidx.compose.runtime.key(source) {
+                InputTest(when (source) {
+                    InputSource.ANDROID -> monitor
+                    InputSource.SDK -> sdk
+                    InputSource.USB -> usb
+                }, source)
             }
         } else {
             Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),

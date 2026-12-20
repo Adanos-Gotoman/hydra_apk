@@ -120,13 +120,18 @@ internal class InputMonitor {
     }
 }
 
+internal enum class InputSource(val label: String) {
+    ANDROID("Android"), USB("RC Monitor"), SDK("DJI SDK")
+}
+
 @Composable
-internal fun InputTest(monitor: InputMonitor, dji: Boolean = false) {
+internal fun InputTest(monitor: InputMonitor, source: InputSource) {
+    val external = source != InputSource.ANDROID
     var mode by remember { mutableIntStateOf(0) }
     var inventory by remember { mutableStateOf(false) }
     val activity = LocalActivity.current as? MainActivity
     DisposableEffect(activity, monitor) {
-        if (!dji) activity?.monitor = monitor
+        if (!external) activity?.monitor = monitor
         onDispose {
             activity?.monitor = null
             monitor.release()
@@ -137,13 +142,13 @@ internal fun InputTest(monitor: InputMonitor, dji: Boolean = false) {
             Text(monitor.device.ifEmpty { "Двигайте стики, вращайте колёсики и нажимайте кнопки" },
                 Modifier.weight(1f), color = Color.White, fontSize = 14.sp, maxLines = 2)
             Text("Событий: ${monitor.count}", color = Color.LightGray, fontSize = 13.sp)
-            if (!dji) TextButton(onClick = { inventory = !inventory }) { Text(if (inventory) "К тесту" else "Устройства") }
+            if (!external) TextButton(onClick = { inventory = !inventory }) { Text(if (inventory) "К тесту" else "Устройства") }
             TextButton(onClick = monitor::reset) { Text("Сбросить") }
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (inventory) DeviceList(Modifier.weight(1f)) else TestPanel("Оси и колёсики", Modifier.weight(1f)) {
-                Text("Движение: ${monitor.motions}  ${monitor.lastMotion}", color = Color.LightGray, fontSize = 13.sp)
-                if (monitor.axes.isEmpty()) Text(if (dji) "Данных осей от DJI пока нет" else "Нет событий осей Android", color = Color.LightGray)
+                Text(if (source == InputSource.USB) "Кадры: ${monitor.motions}" else "Движение: ${monitor.motions}  ${monitor.lastMotion}", color = Color.LightGray, fontSize = 13.sp)
+                if (monitor.axes.isEmpty()) Text(if (external) "Данных осей от DJI пока нет" else "Нет событий осей Android", color = Color.LightGray)
                 for (label in monitor.axes.keys.sorted()) {
                     val sample = monitor.axes[label] ?: continue
                     Row {
@@ -170,7 +175,7 @@ internal fun InputTest(monitor: InputMonitor, dji: Boolean = false) {
                     }
                 }
                 if (mode == 2) {
-                    Text("↓ нажатие   ↑ отпускание   •   мс с запуска Android\nУстройство : key : scan", color = Color.LightGray, fontSize = 12.sp)
+                    Text(if (external) "↓ нажатие   ↑ отпускание   •   мс с запуска Android" else "↓ нажатие   ↑ отпускание   •   мс с запуска Android\nУстройство : key : scan", color = Color.LightGray, fontSize = 12.sp)
                     monitor.history.forEach { Text(it, color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
                 } else {
                     Text(if (mode == 0) "Активна, пока нажата" else "Каждое новое нажатие меняет состояние",
@@ -193,7 +198,7 @@ internal fun InputTest(monitor: InputMonitor, dji: Boolean = false) {
                 if (monitor.buttons.isEmpty()) Text("Нажмите кнопку пульта", color = Color.LightGray)
             }
         }
-        Text(if (dji) "DJI SDK • только чтение пульта. Команды на ESP32 не отправляются." else "Только события Android. Команды на ESP32 не отправляются.",
+        Text("${source.label} • только чтение. Команды на ESP32 не отправляются.",
             Modifier.padding(vertical = 8.dp), color = Color.LightGray, fontSize = 12.sp)
     }
 }
