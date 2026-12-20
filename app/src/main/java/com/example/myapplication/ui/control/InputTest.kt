@@ -33,27 +33,35 @@ internal class InputMonitor {
     var device by mutableStateOf("")
     var count by mutableIntStateOf(0)
 
+    var motions by mutableIntStateOf(0)
+    var lastMotion by mutableStateOf("")
+
     fun motion(event: MotionEvent): Boolean {
         val joystick = event.source and InputDevice.SOURCE_CLASS_JOYSTICK != 0
-        val scroll = event.actionMasked == MotionEvent.ACTION_SCROLL
-        if (!joystick && !scroll && !event.isFromSource(InputDevice.SOURCE_GAMEPAD)) return false
-        val input = event.device ?: return false
-        val ranges = input.motionRanges.filter {
-            it.source == event.source && (!scroll || it.axis in listOf(
-                MotionEvent.AXIS_SCROLL, MotionEvent.AXIS_VSCROLL, MotionEvent.AXIS_HSCROLL))
-        }
-        if (ranges.isEmpty()) return false
-        device = "#${input.id}  ${input.name}"
+        // Observe every generic event, including vendor sources without declared ranges.
+        val input = event.device
+        val source = event.source
+        device = "#${event.deviceId}  ${input?.name.orEmpty()}"
+        lastMotion = "0x${source.toString(16)} · ${MotionEvent.actionToString(event.actionMasked)}"
+        motions++
         count++
-        for (range in ranges) {
-            val label = MotionEvent.axisToString(range.axis).removePrefix("AXIS_")
-            axes["#${input.id}  $label"] = AxisSample(event.getAxisValue(range.axis), range.min, range.max)
+        val ranges = input?.motionRanges.orEmpty()
+        for (axis in 0..63) {
+            val value = event.getAxisValue(axis)
+            val range = ranges.firstOrNull { it.axis == axis && it.source == source }
+                ?: ranges.firstOrNull { it.axis == axis }
+            val label = "#${event.deviceId}  " + MotionEvent.axisToString(axis).removePrefix("AXIS_")
+            if (value == 0f && label !in axes) continue
+            val old = axes[label]
+            val low = range?.min ?: minOf(old?.min ?: -1f, value)
+            val high = range?.max ?: maxOf(old?.max ?: 1f, value)
+            axes[label] = AxisSample(value, low, high)
         }
         return joystick
     }
 
     fun key(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.device?.isVirtual != false) return false
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) return false
         val gamepad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
             event.isFromSource(InputDevice.SOURCE_DPAD) || KeyEvent.isGamepadButton(event.keyCode)
         if (event.repeatCount > 0) return gamepad
@@ -78,6 +86,8 @@ internal class InputMonitor {
     fun reset() {
         release()
         history.clear()
+        motions = 0
+        lastMotion = ""
         count = 0
         device = ""
     }
@@ -85,6 +95,7 @@ internal class InputMonitor {
 
 @Composable
 internal fun InputTest(monitor: InputMonitor) {
+    var inventory by remember { mutableStateOf(false) }
     val activity = LocalActivity.current as? MainActivity
     DisposableEffect(activity, monitor) {
         activity?.monitor = monitor
@@ -98,10 +109,12 @@ internal fun InputTest(monitor: InputMonitor) {
             Text(monitor.device.ifEmpty { "Двигайте стики, вращайте колёсики и нажимайте кнопки" },
                 Modifier.weight(1f), color = Color.White, fontSize = 14.sp, maxLines = 2)
             Text("Событий: ${monitor.count}", color = Color.LightGray, fontSize = 13.sp)
+            TextButton(onClick = { inventory = !inventory }) { Text(if (inventory) "К тесту" else "Устройства") }
             TextButton(onClick = monitor::reset) { Text("Сбросить") }
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TestPanel("Оси и колёсики", Modifier.weight(1f)) {
+            if (inventory) DeviceList(Modifier.weight(1f)) else TestPanel("Оси и колёсики", Modifier.weight(1f)) {
+                Text("Движение: ${monitor.motions}  ${monitor.lastMotion}", color = Color.LightGray, fontSize = 13.sp)
                 if (monitor.axes.isEmpty()) Text("Нет событий осей Android", color = Color.LightGray)
                 for (label in monitor.axes.keys.sorted()) {
                     val sample = monitor.axes[label] ?: continue
@@ -118,6 +131,7 @@ internal fun InputTest(monitor: InputMonitor) {
                 }
             }
             TestPanel("Кнопки", Modifier.weight(1f)) {
+                if (inventory) Text("Движение: ${monitor.motions}", color = Color.LightGray, fontSize = 13.sp)
                 Text(if (monitor.held.isEmpty()) "Нет нажатых кнопок" else "Нажаты: " + monitor.held.values.joinToString(),
                     color = Color(0xFF70E8B4))
                 Text("↓ нажатие    ↑ отпускание", color = Color.LightGray, fontSize = 13.sp)
@@ -135,5 +149,22 @@ private fun TestPanel(title: String, modifier: Modifier, content: @Composable Co
         .padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
         content()
+    }
+}
+
+@Composable
+private fun DeviceList(modifier: Modifier) {
+    val devices = remember {
+        InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
+            .sortedByDescending { it.supportsSource(InputDevice.SOURCE_JOYSTICK) }
+    }
+    TestPanel("${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}", modifier) {
+        for (input in devices) {
+            val axes = input.motionRanges.map { MotionEvent.axisToString(it.axis).removePrefix("AXIS_") }.distinct()
+            val type = if (input.supportsSource(InputDevice.SOURCE_JOYSTICK)) "JOYSTICK " else ""
+            Text("#${input.id}  ${input.name}", color = Color.White, fontSize = 14.sp)
+            Text("${type}0x${input.sources.toString(16)} · " + axes.joinToString().ifEmpty { "без осей" },
+                color = if (type.isEmpty()) Color.LightGray else Color(0xFF70E8B4), fontSize = 12.sp)
+        }
     }
 }
