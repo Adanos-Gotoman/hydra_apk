@@ -1,10 +1,7 @@
 from pathlib import Path
-import os, secrets, subprocess, venv
+import os, subprocess, venv
 root = Path(__file__).resolve().parent
-key = root / 'include/password.h'
-if not key.exists():
-    key.write_text('#define HYDRA_PASS "' + secrets.token_hex(8) + '"\n')
-print("Wi-Fi HYDRA-C3, password in firmware/include/password.h")
+print("HYDRA-S3: press BOOT after startup to display the Wi-Fi password over USB.")
 env = root / '.venv'
 python = env / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 if not python.exists():

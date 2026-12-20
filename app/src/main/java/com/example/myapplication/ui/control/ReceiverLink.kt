@@ -6,7 +6,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicLong
 
 internal object ReceiverLink {
-    @Volatile var address: String = "192.168.50.2"
+    @Volatile var address: String = "192.168.4.1"
     private val clock = AtomicLong()
     fun nextId(): Long = clock.updateAndGet { maxOf(it + 1, System.currentTimeMillis()) }
 

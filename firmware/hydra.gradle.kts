@@ -1,6 +1,6 @@
 val hydraDir = rootProject.file("firmware")
 val hydraPio = hydraDir.resolve(if (System.getProperty("os.name").startsWith("Windows")) ".venv/Scripts/pio.exe" else ".venv/bin/pio")
-val board = providers.gradleProperty("espBoard").orElse("c3").get()
+val board = providers.gradleProperty("espBoard").orElse("s3mini").get()
 val port = providers.gradleProperty("espPort").orNull
 for (name in listOf("espBuild","espUpload","espMonitor")) {
     tasks.register<org.gradle.api.tasks.Exec>(name) {

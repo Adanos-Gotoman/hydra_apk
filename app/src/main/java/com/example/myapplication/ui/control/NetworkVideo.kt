@@ -40,7 +40,7 @@ internal fun NetworkDialog(initial: List<String>, dismiss: () -> Unit, save: (St
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Row {
                 TextButton(onClick = { address = "192.168.50.2" }) { Text("S3 Ethernet") }
-                TextButton(onClick = { address = "192.168.4.1" }) { Text("C3 Wi-Fi") }
+                TextButton(onClick = { address = "192.168.4.1" }) { Text("S3 Mini Wi-Fi") }
             }
             OutlinedTextField(address, { address = it.trim() }, singleLine = true, label = { Text("IPv4 платы ESP32") })
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [c3, s3eth]
+        board: [s3mini, s3eth]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,10 +40,19 @@ jobs:
         run: |
           python setup.py
           .venv/bin/pio run -e ${{ matrix.board }}
-      # C3 builds contain a unique random AP password. Keep these builds private.
+      - name: Assemble single-file S3 Super Mini image
+        if: matrix.board == 's3mini'
+        working-directory: firmware
+        run: |
+          .venv/bin/python -m pip install esptool==4.8.1
+          out=.pio/build/s3mini
+          .venv/bin/python -m esptool --chip esp32s3 merge_bin \
+            -o "$out/HYDRA-S3-Mini-0x0.bin" --flash_size 4MB \
+            0x0 "$out/bootloader.bin" 0x8000 "$out/partitions.bin" \
+            0xe000 "$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin" \
+            0x10000 "$out/firmware.bin"
       - uses: actions/upload-artifact@v4
-        if: matrix.board == 's3eth'
         with:
-          name: hydra-s3eth
-          path: firmware/.pio/build/s3eth/*.bin
+          name: hydra-${{ matrix.board }}
+          path: firmware/.pio/build/${{ matrix.board }}/*.bin
           if-no-files-found: error

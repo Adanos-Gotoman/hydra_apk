@@ -22,13 +22,34 @@ bool startNetwork() {
 #else
 #include <WiFi.h>
 #include <WiFiUdp.h>
-#include "password.h"
+#include <Preferences.h>
+#include <esp_system.h>
+static String apKey;
+static void showWifiOnButton() {
+  static bool pressed=false;
+  const bool down = digitalRead(0)==LOW;
+  if(down && !pressed) {
+    Serial.printf("HYDRA-S3 / 192.168.4.1 / Wi-Fi: %s\n",apKey.c_str());
+  }
+  pressed=down;
+}
 using SocketUDP = WiFiUDP;
 constexpr int A0_PIN=4, A1_PIN=5;
 constexpr int lines[]={6,7,10};
 bool startNetwork() {
-  WiFi.mode(WIFI_AP);
-  return WiFi.softAP("HYDRA-C3",HYDRA_PASS,6,false,1);
+  pinMode(0,INPUT_PULLUP);
+  if(!WiFi.mode(WIFI_AP)) return false;
+  Preferences settings;
+  if(!settings.begin("hydra",false)) return false;
+  apKey=settings.getString("wifi","");
+  if(apKey.length()!=16) {
+    char key[17];
+    snprintf(key,sizeof(key),"%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random());
+    apKey=key;
+    if(!settings.putString("wifi",apKey)) return false;
+  }
+  settings.end();
+  return WiFi.softAP("HYDRA-S3",apKey.c_str(),6,false,1);
 }
 #endif
 static SocketUDP rc, selectUdp, tuneUdp;
@@ -89,6 +110,9 @@ void setup() {
   }
 }
 void loop() {
+#ifndef HYDRA_S3_ETH
+  showWifiOnButton();
+#endif
   service(selectUdp,'S');
   service(tuneUdp,'F');
   bridge.expire(millis());

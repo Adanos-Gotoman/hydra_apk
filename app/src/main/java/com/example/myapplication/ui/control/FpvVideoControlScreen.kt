@@ -101,7 +101,7 @@ fun FpvVideoControlScreen(
     }
     var session by remember { mutableStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(networkPrefs) {
-        ReceiverLink.address = networkPrefs.getString("esp", "192.168.50.2") ?: "192.168.50.2"
+        ReceiverLink.address = networkPrefs.getString("esp", "192.168.4.1") ?: "192.168.4.1"
     }
     val choose: (String) -> Unit = { receiver ->
         viewModel.onReceiverSelected(receiver)
