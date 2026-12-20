@@ -1,0 +1,50 @@
+name: HYDRA bench builds
+on:
+  push:
+    branches: ['feature/hydra-vrx']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - run: python3 firmware/tools/check_grids.py
+      - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [c3, s3eth]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/tools/test.cpp -o /tmp/vrx && /tmp/vrx
+      - working-directory: firmware
+        run: |
+          python setup.py
+          .venv/bin/pio run -e ${{ matrix.board }}
+      # C3 builds contain a unique random AP password. Keep these builds private.
+      - uses: actions/upload-artifact@v4
+        if: matrix.board == 's3eth'
+        with:
+          name: hydra-s3eth
+          path: firmware/.pio/build/s3eth/*.bin
+          if-no-files-found: error
