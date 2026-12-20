@@ -26,4 +26,25 @@ class InputMonitorTest {
         assertTrue(monitor.history.isEmpty())
         assertEquals(0, monitor.count)
     }
+
+    @Test fun onlyNewPressToggles() {
+        val m = InputMonitor()
+        fun input(down: Boolean, repeat: Int = 0) = m.record("8:102:310", "L1", down, repeat, 123L, false)
+        input(true)
+        input(true, 1)
+        input(true)
+        assertEquals(1, m.held.size)
+        input(false)
+        input(false)
+        assertTrue(m.held.isEmpty())
+        assertTrue(m.buttons.values.single().toggled)
+        assertEquals(1, m.buttons.values.single().presses)
+        assertEquals(2, m.buttons.values.single().releases)
+        assertEquals(5, m.history.size)
+        assertTrue(m.history.first().contains("нет пары"))
+        input(true)
+        assertFalse(m.buttons.values.single().toggled)
+        m.reset()
+        assertTrue(m.buttons.isEmpty())
+    }
 }

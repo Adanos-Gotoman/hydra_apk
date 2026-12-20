@@ -26,9 +26,17 @@ internal data class AxisSample(val value: Float, val min: Float, val max: Float)
     val position: Float get() = if (max > min) ((value - min) / (max - min)).coerceIn(0f, 1f) else 0.5f
 }
 
+internal data class ButtonState(
+    val label: String,
+    val presses: Int = 0,
+    val releases: Int = 0,
+    val toggled: Boolean = false
+)
+
 internal class InputMonitor {
     val axes = mutableStateMapOf<String, AxisSample>()
     val held = mutableStateMapOf<String, String>()
+    val buttons = mutableStateMapOf<String, ButtonState>()
     val history = mutableStateListOf<String>()
     var device by mutableStateOf("")
     var count by mutableIntStateOf(0)
@@ -64,18 +72,36 @@ internal class InputMonitor {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return false
         val gamepad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
             event.isFromSource(InputDevice.SOURCE_DPAD) || KeyEvent.isGamepadButton(event.keyCode)
-        if (event.repeatCount > 0) return gamepad
         val down = event.action == KeyEvent.ACTION_DOWN
         if (!down && event.action != KeyEvent.ACTION_UP) return false
         device = "#${event.deviceId}  ${event.device?.name.orEmpty()}"
         count++
         val name = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
         val id = "${event.deviceId}:${event.keyCode}:${event.scanCode}"
-        if (down) held[id] = name else held.remove(id)
-        val action = if (down) "↓" else "↑"
-        history.add(0, "$action $name  ·  key ${event.keyCode}  ·  scan ${event.scanCode}")
-        if (history.size > 24) history.removeAt(history.lastIndex)
+        record(id, name, down, event.repeatCount, event.eventTime, event.isCanceled)
         return gamepad
+    }
+
+    fun record(id: String, name: String, down: Boolean, repeat: Int, time: Long, canceled: Boolean) {
+        val previous = buttons[id] ?: ButtonState(name)
+        val wasHeld = id in held
+        val fresh = down && !wasHeld && repeat == 0 && !canceled
+        val note = when {
+            canceled -> "отмена"
+            repeat > 0 -> "повтор ×$repeat"
+            down && wasHeld -> "дубль ↓"
+            !down && !wasHeld -> "нет пары ↓"
+            else -> ""
+        }
+        if (down && !canceled) held[id] = name else held.remove(id)
+        buttons[id] = previous.copy(
+            presses = previous.presses + if (fresh) 1 else 0,
+            releases = previous.releases + if (!down) 1 else 0,
+            toggled = previous.toggled xor fresh
+        )
+        val action = if (down) "↓" else "↑"
+        history.add(0, "$action $name  $note\n$time мс  ·  $id")
+        if (history.size > 100) history.removeAt(history.lastIndex)
     }
 
     fun release() {
@@ -85,6 +111,7 @@ internal class InputMonitor {
 
     fun reset() {
         release()
+        buttons.clear()
         history.clear()
         motions = 0
         lastMotion = ""
@@ -95,6 +122,7 @@ internal class InputMonitor {
 
 @Composable
 internal fun InputTest(monitor: InputMonitor) {
+    var mode by remember { mutableIntStateOf(0) }
     var inventory by remember { mutableStateOf(false) }
     val activity = LocalActivity.current as? MainActivity
     DisposableEffect(activity, monitor) {
@@ -132,10 +160,37 @@ internal fun InputTest(monitor: InputMonitor) {
             }
             TestPanel("Кнопки", Modifier.weight(1f)) {
                 if (inventory) Text("Движение: ${monitor.motions}", color = Color.LightGray, fontSize = 13.sp)
-                Text(if (monitor.held.isEmpty()) "Нет нажатых кнопок" else "Нажаты: " + monitor.held.values.joinToString(),
-                    color = Color(0xFF70E8B4))
-                Text("↓ нажатие    ↑ отпускание", color = Color.LightGray, fontSize = 13.sp)
-                monitor.history.forEach { Text(it, color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
+                Row(Modifier.fillMaxWidth()) {
+                    listOf("Удержание", "Переключатель", "Журнал").forEachIndexed { index, title ->
+                        TextButton(onClick = { mode = index }, modifier = Modifier.weight(if (index == 1) 1.5f else 1f)
+                            .background(if (mode == index) Color(0xFF50222B) else Color.Transparent, RoundedCornerShape(8.dp)),
+                            contentPadding = PaddingValues(2.dp)) {
+                            Text(title, color = if (mode == index) Color.White else Color.LightGray, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (mode == 2) {
+                    Text("↓ нажатие   ↑ отпускание   •   мс с запуска Android\nУстройство : key : scan", color = Color.LightGray, fontSize = 12.sp)
+                    monitor.history.forEach { Text(it, color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
+                } else {
+                    Text(if (mode == 0) "Активна, пока нажата" else "Каждое новое нажатие меняет состояние",
+                        color = Color.LightGray, fontSize = 13.sp)
+                    for (id in monitor.buttons.keys.sorted()) {
+                        val button = monitor.buttons[id] ?: continue
+                        val active = if (mode == 0) id in monitor.held else button.toggled
+                        val value = if (mode == 0) {
+                            if (active) "Нажата" else "Отпущена"
+                        } else if (active) "ВКЛ" else "ВЫКЛ"
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(button.label, color = Color.White, fontSize = 14.sp)
+                                Text("$id   ↓ ${button.presses}   ↑ ${button.releases}", color = Color.LightGray, fontSize = 12.sp)
+                            }
+                            Text(value, color = if (active) Color(0xFF70E8B4) else Color.LightGray)
+                        }
+                    }
+                }
+                if (monitor.buttons.isEmpty()) Text("Нажмите кнопку пульта", color = Color.LightGray)
             }
         }
         Text("Только события Android. Команды на ESP32 не отправляются.",
