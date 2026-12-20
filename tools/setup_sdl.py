@@ -73,8 +73,7 @@ def prepare():
                             byte[] packet = new byte[buf.position()];
                             buf.flip();
                             buf.get(packet);
-                            com.example.myapplication.SdlTestActivity.packets++;
-                            com.example.myapplication.SdlTestActivity.lastSize = packet.length;
+                            com.example.myapplication.SdlTestActivity.onUsbPacket(packet);
                             mManager.HIDDeviceInputReport(mDeviceId, packet);
                         }
                     }
