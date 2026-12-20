@@ -15,7 +15,7 @@ val djiKey = if (hydraDji) {
     props.getProperty("DJI_APP_KEY", "").trim()
 } else ""
 
-kotlin.sourceSets.named("main") {
+android.sourceSets.named("main") {
     kotlin.srcDir(if (hydraDji) "src/dji/kotlin" else "src/plain/kotlin")
 }
 
