@@ -41,7 +41,6 @@ class FpvVideoControlViewModel : ViewModel() {
     private data class Tuning(val band: String = "", val ch: Int = 0, val mhz: Int = 0) {
         val label get() = when {
             mhz == 0 -> "---"
-            ch == 0 -> "MAN $mhz"
             else -> "$band$ch $mhz"
         }
     }
@@ -77,7 +76,8 @@ class FpvVideoControlViewModel : ViewModel() {
     }
 
     fun onChannelSelected(band: String, channelIndex: Int, frequency: Int) {
-        if (frequency !in tuningRange(_uiState.value.selectedReceiver)) return
+        val row = _uiState.value.frequencyBands.firstOrNull { it.name == band } ?: return
+        if (frequency <= 0 || row.frequencies.getOrNull(channelIndex - 1) != frequency) return
         val t = Tuning(band, channelIndex, frequency)
         tuning[_uiState.value.selectedReceiver] = t
         _uiState.update { it.copy(selectedBand = band, selectedChannelIndex = channelIndex,
@@ -86,16 +86,17 @@ class FpvVideoControlViewModel : ViewModel() {
 
     fun manual(mhz: Int) {
         val state = _uiState.value
-        if (mhz !in tuningRange(state.selectedReceiver)) return
+        if (!state.frequencyBands.hasPreset(mhz)) return
         val band = state.frequencyBands.firstOrNull { it.name == state.selectedBand && mhz in it.frequencies }
-            ?: state.frequencyBands.firstOrNull { mhz in it.frequencies }
-        onChannelSelected(band?.name.orEmpty(), band?.let { it.frequencies.indexOf(mhz) + 1 } ?: 0, mhz)
+            ?: state.frequencyBands.first { mhz in it.frequencies }
+        onChannelSelected(band.name, band.frequencies.indexOf(mhz) + 1, mhz)
     }
 
     // Only explicit user actions send packets. Selection never tunes a receiver.
     fun transmit(receiver: String, mhz: Int) {
         val id = _uiState.value.receiversList.indexOf(receiver) + 1
-        if (id == 0 || (mhz != 0 && mhz !in tuningRange(receiver))) return
+        if (id == 0 || receiver != _uiState.value.selectedReceiver) return
+        if (mhz != 0 && !tables[receiver].orEmpty().hasPreset(mhz)) return
         val lane = if (mhz == 0) 0 else id
         val seq = ReceiverLink.nextId()
         latest[lane] = seq

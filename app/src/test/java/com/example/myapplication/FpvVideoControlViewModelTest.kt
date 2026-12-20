@@ -1,6 +1,7 @@
 package com.example.myapplication
 
 import com.example.myapplication.ui.control.FpvVideoControlViewModel
+import com.example.myapplication.ui.control.FrequencyBand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -99,6 +100,7 @@ class FpvVideoControlViewModelTest {
         viewModel.onFrequencyGridToggled()
         assertTrue(viewModel.uiState.value.isFrequencyGridVisible)
 
+        viewModel.setTable("VRX-3", listOf(FrequencyBand("E", listOf(5705,5685,5665,5645))), "Сова 5.8")
         viewModel.onChannelSelected("E", 4, 5645)
 
         val state = viewModel.uiState.value
@@ -139,11 +141,11 @@ class FpvVideoControlViewModelTest {
         viewModel.onReceiverSelected("VRX-1")
         assertEquals("A8 1258", viewModel.uiState.value.activeChannelText)
         viewModel.manual(1259)
-        assertEquals("MAN 1259", viewModel.uiState.value.activeChannelText)
+        assertEquals("A8 1258", viewModel.uiState.value.activeChannelText)
         viewModel.manual(4850)
-        assertEquals("MAN 1259", viewModel.uiState.value.activeChannelText)
+        assertEquals("A8 1258", viewModel.uiState.value.activeChannelText)
         viewModel.manual(0)
-        assertEquals("MAN 1259", viewModel.uiState.value.activeChannelText)
+        assertEquals("A8 1258", viewModel.uiState.value.activeChannelText)
         viewModel.onReceiverSelected("VRX-3")
         assertEquals("R7 5880", viewModel.uiState.value.activeChannelText)
     }
@@ -163,17 +165,25 @@ class FpvVideoControlViewModelTest {
     }
 
     @Test
-    fun sova12AcceptsBoundariesAndKeepsPreviousFrequencyOnInvalidInput() {
-        for (valid in listOf(1000, 1234, 1450)) {
-            viewModel.manual(valid)
-            assertEquals(valid, viewModel.uiState.value.selectedFrequency)
+    fun onlyExactCellsOfSelectedReceiverCanBeTuned() {
+        val rows = listOf(
+            listOf(1120,1160,1200,1240,1280,1320,1360,1258),
+            listOf(3320,3345,3370,3395,3420,3445,3470,3495),
+            listOf(5865,5845,5825,5805,5785,5765,5745,5725)
+        )
+        rows.forEachIndexed { index, cells ->
+            val id = "VRX-${index + 1}"
+            viewModel.setTable(id, listOf(FrequencyBand("A", cells)), id)
+            viewModel.onReceiverSelected(id)
+            viewModel.manual(cells.last())
+            assertEquals("A8 ${cells.last()}", viewModel.uiState.value.activeChannelText)
             viewModel.onFrequencyGridToggled()
-            for (invalid in listOf(999, 1451, 5800)) {
+            val before = viewModel.uiState.value
+            for (invalid in listOf(cells.first()+1, cells.last()-1, rows[(index+1)%3].first())) {
                 viewModel.manual(invalid)
-                viewModel.transmit("VRX-1", invalid)
-                assertEquals(valid, viewModel.uiState.value.selectedFrequency)
-                assertTrue(viewModel.uiState.value.isFrequencyGridVisible)
-                assertEquals("", viewModel.uiState.value.tuneStatus)
+                viewModel.onChannelSelected("A", 1, invalid)
+                viewModel.transmit(id, invalid)
+                assertEquals(before, viewModel.uiState.value)
             }
         }
     }

@@ -136,13 +136,13 @@ fun FpvVideoControlScreen(
         onReceiverSelected = choose,
         onToggleGrid = viewModel::onFrequencyGridToggled,
         onChannelSelected = { band, channel, mhz ->
-            if (mhz in tuningRange(uiState.selectedReceiver) && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
+            if (uiState.frequencyBands.hasPreset(mhz) && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
                 viewModel.onChannelSelected(band, channel, mhz)
                 viewModel.transmit(uiState.selectedReceiver, mhz)
             }
         },
         onManual = { mhz ->
-            if (mhz in tuningRange(uiState.selectedReceiver) && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
+            if (uiState.frequencyBands.hasPreset(mhz) && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
                 viewModel.manual(mhz)
                 viewModel.transmit(uiState.selectedReceiver, mhz)
             }
@@ -762,7 +762,7 @@ private fun ReceiverChannelPanel(
 private fun Modifier.frequencyCellSize() = size(width = 44.dp, height = 26.dp)
 
 @Composable
-private fun ManualFrequencyCell(range: IntRange, onManual: (Int) -> Unit) {
+private fun ManualFrequencyCell(bands: List<FrequencyBand>, onManual: (Int) -> Unit) {
     // The draft exists only while this receiver's grid is open.
     var draft by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
@@ -771,14 +771,14 @@ private fun ManualFrequencyCell(range: IntRange, onManual: (Int) -> Unit) {
         color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center,
     )
     if (invalid) {
-        Text("${range.first}–${range.last} МГц", color = Color(0xFFFFBD69), fontSize = 11.sp)
+        Text("Нет в сетке", color = Color(0xFFFFBD69), fontSize = 11.sp)
     }
     BasicTextField(
         value = draft,
         onValueChange = { value ->
             if (value.length <= 4 && value.all { it in '0'..'9' }) {
                 draft = value
-                invalid = value.length == 4 && value.toInt() !in range
+                invalid = value.length == 4 && !bands.hasPreset(value.toInt())
             }
         },
         singleLine = true,
@@ -789,7 +789,7 @@ private fun ManualFrequencyCell(range: IntRange, onManual: (Int) -> Unit) {
         ),
         keyboardActions = KeyboardActions(onDone = {
             val mhz = draft.toIntOrNull()
-            if (mhz != null && mhz in range) {
+            if (mhz != null && bands.hasPreset(mhz)) {
                 focus.clearFocus()
                 onManual(mhz)
             } else invalid = true
@@ -921,7 +921,7 @@ private fun FrequencyMatrixGridOverlay(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                ) { ManualFrequencyCell(tuningRange(receiver), onManual) }
+                ) { ManualFrequencyCell(frequencyBands, onManual) }
             }
         }
     }

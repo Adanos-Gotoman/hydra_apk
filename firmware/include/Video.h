@@ -1,5 +1,6 @@
 #pragma once
 #include "Bridge.h"
+#include "Grids.h"
 
 // HY2: opcode, receiver, MHz (LE), command id (LE), CRC. Independent order per lane.
 struct Video {
@@ -11,8 +12,7 @@ struct Video {
     uint8_t op=p[3], id=p[4];
     if(id<1 || id>3 || (op!='S' && op!='F')) return false;
     uint16_t freq=p[5]+256*p[6];
-    if(op=='S' ? freq!=0 : (freq<1 || freq>9999)) return false;
-    if(op=='F' && id==1 && (freq<1000 || freq>1450)) return false;
+    if(op=='S' ? freq!=0 : !isPreset(id,freq)) return false;
     uint64_t seq=0;
     for(int i=0;i<8;i++) seq|=uint64_t(p[7+i])<<(8*i);
     uint8_t lane=op=='S'?0:id;

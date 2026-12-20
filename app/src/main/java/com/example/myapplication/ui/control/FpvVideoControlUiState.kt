@@ -41,6 +41,5 @@ data class FpvVideoControlUiState(
     }
 }
 
-// Keep tuning limits separate from the preset grids.
-internal fun tuningRange(receiver: String): IntRange =
-    if (receiver == "VRX-1") 1000..1450 else 1..9999
+internal fun List<FrequencyBand>.hasPreset(mhz: Int): Boolean =
+    mhz > 0 && any { mhz in it.frequencies }
