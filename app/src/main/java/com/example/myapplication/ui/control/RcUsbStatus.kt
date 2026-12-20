@@ -4,6 +4,12 @@ import android.app.PendingIntent
 import android.content.*
 import android.hardware.usb.*
 import android.os.SystemClock
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -22,14 +28,22 @@ internal fun RcUsbStatus(monitor: InputMonitor) {
     val owner = LocalLifecycleOwner.current
     var run by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("RM510B • без App Key") }
+    var details by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<UsbChoice?>(null) }
     TextButton(onClick = { run = !run }) { Text(if (run) "Стоп" else "Старт") }
+    TextButton(onClick = { details = true }, enabled = !run) { Text("USB") }
     Text(status, color = Color.White, fontSize = 12.sp)
+    if (details) UsbPicker(context, status, { details = false }) {
+        selected = it
+        details = false
+        run = true
+    }
     LaunchedEffect(run, owner) {
         if (!run) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 status = "Поиск USB DJI…"
-                readUsb(context, monitor) { status = it }
+                readUsb(context, monitor, selected, { details = true }) { status = it }
                 run = false
             } catch (e: CancellationException) {
                 status = "Остановлено"
@@ -47,17 +61,57 @@ internal fun RcUsbStatus(monitor: InputMonitor) {
 
 private data class Port(val device: UsbDevice, val usb: UsbInterface, val input: UsbEndpoint)
 
-private fun findPort(device: UsbDevice): Port? {
-    for (i in 0 until device.interfaceCount) {
-        val usb = device.getInterface(i)
-        if (usb.id != 7) continue
-        for (j in 0 until usb.endpointCount) {
-            val ep = usb.getEndpoint(j)
-            if (ep.direction == UsbConstants.USB_DIR_IN && ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK)
-                return Port(device, usb, ep)
+private fun Port.choice() = UsbChoice(device.deviceId, device.productId, usb.id, input.address)
+
+private fun UsbInterface.endpoints() = List(endpointCount) { getEndpoint(it) }
+private fun UsbDevice.interfaces() = List(interfaceCount) { getInterface(it) }
+private fun UsbEndpoint.bulkIn() = direction == UsbConstants.USB_DIR_IN && type == UsbConstants.USB_ENDPOINT_XFER_BULK
+private fun UsbDevice.ports() = interfaces().filter { it.alternateSetting == 0 }.flatMap { usb ->
+    usb.endpoints().filter { it.bulkIn() }.map { Port(this, usb, it) }
+}
+
+private fun Int.hex(width: Int = 2) = toString(16).uppercase().padStart(width, '0')
+private fun UsbManager.djiDevices() = deviceList.values.filter { it.vendorId == 0x2ca3 }.sortedBy { it.deviceId }
+
+@Composable
+private fun UsbPicker(context: Context, status: String, dismiss: () -> Unit, select: (UsbChoice?) -> Unit) {
+    val manager = context.getSystemService(UsbManager::class.java)
+    var refresh by remember { mutableIntStateOf(0) }
+    val devices = remember(refresh) { manager?.djiDevices().orEmpty() }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("USB DJI • интерфейсы") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(status, color = Color(0xFFFFBD69), fontSize = 13.sp)
+            if (devices.isEmpty()) Text("Устройства DJI не обнаружены")
+            for (device in devices) {
+                val access = if (manager?.hasPermission(device) == true) "разрешён" else "не выдан"
+                Text("#${device.deviceId}  2CA3:${device.productId.hex(4)}  •  доступ $access", fontSize = 14.sp)
+                if (device.interfaceCount == 0) Text("Android не показывает интерфейсы")
+                for (usb in device.interfaces()) {
+                    val endpoints = usb.endpoints().joinToString("  ") { ep ->
+                        val type = when (ep.type) {
+                            UsbConstants.USB_ENDPOINT_XFER_BULK -> "Bulk"
+                            UsbConstants.USB_ENDPOINT_XFER_INT -> "Int"
+                            UsbConstants.USB_ENDPOINT_XFER_ISOC -> "Iso"
+                            else -> "Ctrl"
+                        }
+                        val dir = if (ep.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"
+                        "$type $dir ${ep.address.hex()}"
+                    }
+                    Text("IF ${usb.id}.${usb.alternateSetting}  •  класс ${usb.interfaceClass.hex()}  •  ${endpoints.ifEmpty { "нет точек" }}",
+                        fontSize = 12.sp)
+                }
+                for (port in device.ports()) {
+                    TextButton(onClick = { select(port.choice()) }) {
+                        Text("Читать IF ${port.usb.id}  •  Bulk IN 0x${port.input.address.hex()}")
+                    }
+                }
+            }
         }
-    }
-    return null
+    }, confirmButton = { TextButton(onClick = dismiss) { Text("Закрыть") } },
+        dismissButton = { Row {
+            TextButton(onClick = { refresh++ }) { Text("Обновить") }
+            TextButton(onClick = { select(null) }) { Text("Авто") }
+        } })
 }
 
 private suspend fun permit(context: Context, manager: UsbManager, device: UsbDevice): Boolean {
@@ -82,24 +136,37 @@ private suspend fun permit(context: Context, manager: UsbManager, device: UsbDev
     }
 }
 
-private suspend fun readUsb(context: Context, monitor: InputMonitor, status: (String) -> Unit) {
+private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: UsbChoice?,
+                            showPicker: () -> Unit, status: (String) -> Unit) {
     val manager = context.getSystemService(UsbManager::class.java) ?: return status("USB Host недоступен")
-    val devices = manager.deviceList.values.filter { it.vendorId == 0x2ca3 }
+    val devices = manager.djiDevices()
     if (devices.isEmpty()) return status("Android не показывает USB DJI")
-    val ports = devices.mapNotNull(::findPort)
-    if (ports.isEmpty()) return status("DJI есть • нет USB 7 IN")
-    if (ports.size > 1) return status("Отключите внешние USB DJI")
-    val port = ports.single()
+    val device = if (selected == null) devices.singleOrNull()
+        else devices.singleOrNull { it.deviceId == selected.device && it.productId == selected.product }
+    if (device == null) {
+        status("Выберите устройство DJI")
+        return showPicker()
+    }
     status("Запрос доступа USB…")
-    if (!permit(context, manager, port.device)) return status("Нет разрешения USB")
-    status("Открытие USB 7…")
+    if (!permit(context, manager, device)) return status("Нет разрешения USB")
+    val current = manager.djiDevices().singleOrNull { it.deviceId == device.deviceId && it.productId == device.productId }
+        ?: return status("USB изменился • повторите запуск")
+    val ports = current.ports()
+    val choice = chooseUsb(ports.map { it.choice() }, selected)
+    val port = ports.singleOrNull { it.choice() == choice }
+    if (port == null) {
+        status(if (ports.isEmpty()) "Нет входов Bulk IN" else "Выберите вход USB")
+        return showPicker()
+    }
+    val label = "IF ${port.usb.id} • 0x${port.input.address.hex()}"
+    status("Открытие $label…")
     withContext(Dispatchers.IO) {
         val connection = manager.openDevice(port.device)
             ?: return@withContext withContext(Dispatchers.Main) { status("USB не открылся") }
         try {
             // Never displace a system driver or write to the controller.
             if (!connection.claimInterface(port.usb, false))
-                return@withContext withContext(Dispatchers.Main) { status("USB 7 занят или недоступен") }
+                return@withContext withContext(Dispatchers.Main) { status("$label занят или недоступен") }
             try {
                 val data = ByteArray(16384)
                 var decoder = RcDecoder()
@@ -138,9 +205,9 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, status: (St
                                 monitor.device = "Ожидание данных пульта"
                             }
                             status(when {
-                                live -> "USB 7 • кадры RC • $bytes Б"
+                                live -> "$label • кадры RC • $bytes Б"
                                 bytes > 0 -> "$bytes Б • нет кадров RC"
-                                else -> "USB 7 • нет данных"
+                                else -> "$label • нет данных"
                             })
                         }
                     }
