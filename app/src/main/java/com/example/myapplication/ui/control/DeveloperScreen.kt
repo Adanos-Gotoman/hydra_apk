@@ -60,10 +60,12 @@ internal fun DeveloperScreen(
                 val context = androidx.compose.ui.platform.LocalContext.current
                 if (context.packageName == "com.adanos.hydra.sdl") {
                     var confirm by remember { mutableStateOf(false) }
-                    TextButton(onClick = { confirm = true }) { Text("SDL3") }
+                    var direct by remember { mutableStateOf(false) }
+                    TextButton(onClick = { direct = false; confirm = true }) { Text("SDL3") }
+                    TextButton(onClick = { direct = true; confirm = true }) { Text("USB v2") }
                     if (confirm) AlertDialog(
                         onDismissRequest = { confirm = false },
-                        title = { Text("Стендовый тест SDL3") },
+                        title = { Text(if (direct) "USB v2 • Прямое чтение" else "SDL3 • Джойстик") },
                         text = { Text("Выключите дрон и отсоедините передатчики. SDL может временно отключить системный драйвер xpad от 2CA3:1501. Штатные кнопки могут перестать работать. После теста перезагрузите пульт и проверьте его в DJI Pilot 2.") },
                         confirmButton = {
                             TextButton(onClick = {
@@ -71,7 +73,8 @@ internal fun DeveloperScreen(
                                 source = InputSource.ANDROID
                                 context.startActivity(android.content.Intent()
                                     .setClassName(context, "com.example.myapplication.SdlTestActivity")
-                                    .putExtra("bench", true))
+                                    .putExtra("bench", true)
+                                    .putExtra("direct", direct))
                             }) { Text("Запустить тест") }
                         },
                         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } }
