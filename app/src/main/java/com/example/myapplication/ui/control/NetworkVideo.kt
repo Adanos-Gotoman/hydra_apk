@@ -22,43 +22,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
 @Composable
-internal fun NetworkDialog(receiverNames: List<String>, initial: List<String>, dismiss: () -> Unit, save: (String,List<String>) -> Unit) {
-    var address by remember { mutableStateOf(ReceiverLink.address) }
-    var streams by remember { mutableStateOf(initial) }
-    var separate by remember { mutableStateOf(initial.size > 1) }
-    val active = if (separate) streams else streams.take(1)
-    val settings = validateNetwork(address, active)
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Сеть и видео") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Row {
-                TextButton(onClick = { address = "192.168.50.2" }) { Text("S3 Ethernet") }
-                TextButton(onClick = { address = "192.168.4.1" }) { Text("S3 Mini Wi-Fi") }
-            }
-            OutlinedTextField(address, { address = it.trim() }, singleLine = true, label = { Text("IPv4 платы ESP32") })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = separate, onCheckedChange = {
-                    if (it && streams.size == 1) streams = streams + listOf("", "")
-                    separate = it
-                })
-                Text("Отдельный поток на каждый VRX")
-            }
-            active.forEachIndexed { index, current ->
-                OutlinedTextField(current, { value ->
-                    streams = streams.toMutableList().also { it[index] = value.trim() }
-                }, singleLine = true, label = { Text(if (separate) "RTSP ${receiverNames[index]}" else "RTSP H.264") })
-            }
-            when {
-                settings.error != null -> Text(settings.error, color = MaterialTheme.colorScheme.error)
-                settings.urls == listOf("") -> Text("Без видео. Будет сохранён только адрес ESP32, отдельные потоки отключатся.")
-                else -> Text("RTSP без логина, пароля и параметров.")
-            }
-        }
-    }, confirmButton = {
-        TextButton(enabled = settings.error == null, onClick = { save(address, settings.urls) }) { Text("Применить") }
-    }, dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } })
-}
-
-@Composable
 internal fun NetworkVideo(url: String) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current

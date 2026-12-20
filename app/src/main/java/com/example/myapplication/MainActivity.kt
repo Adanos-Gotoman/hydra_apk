@@ -2,6 +2,9 @@ package com.example.myapplication
 
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import com.example.myapplication.ui.control.InputMonitor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +17,23 @@ import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.ui.theme.TacticalTheme
 
 class MainActivity : ComponentActivity() {
+    internal var monitor: InputMonitor? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (monitor?.key(event) == true) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (monitor?.motion(event) == true) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun onPause() {
+        monitor?.release()
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Force landscape orientation

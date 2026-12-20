@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
@@ -171,30 +172,10 @@ fun FpvVideoControlScreenContent(
             .fillMaxSize()
             .background(TacticalTheme.colors.viewportBackground)
     ) {
-        var showNetwork by remember { mutableStateOf(false) }
-        val separate = streams.size > 1
-        val index = if (separate) uiState.receiversList.indexOf(uiState.selectedReceiver) else 0
-        val stream = streams.getOrNull(index).orEmpty()
-        androidx.compose.runtime.key(session, stream) {
-            if (stream.isNotEmpty()) NetworkVideo(stream)
-            else if (separate) Text("Нет адреса для ${uiState.receiverName(uiState.selectedReceiver)}",
-                modifier = Modifier.align(Alignment.Center), color = Color.White)
-        }
-        if (showNetwork) NetworkDialog(uiState.receiversList.map(uiState::receiverName), streams, { showNetwork = false }) { address, urls ->
-            onNetwork(address, urls)
-            showNetwork = false
-        }
-        // Top-Left Menu Panel
-        TopLeftMenuPanel(
-            openNetwork = { showNetwork = true },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp)
-        )
-
+        var showDeveloper by remember { mutableStateOf(false) }
+        var latency by remember(session) { mutableStateOf<Long?>(null) }
         if (!androidx.compose.ui.platform.LocalInspectionMode.current) {
             val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-            var latency by remember(session) { mutableStateOf<Long?>(null) }
             androidx.compose.runtime.LaunchedEffect(owner, session) {
                 owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                     try {
@@ -207,6 +188,37 @@ fun FpvVideoControlScreenContent(
                     } finally { latency = null }
                 }
             }
+        }
+        if (showDeveloper) {
+            DeveloperScreen(
+                receiverNames = uiState.receiversList.map(uiState::receiverName),
+                initial = streams,
+                latency = latency,
+                dismiss = { showDeveloper = false },
+                save = { address, urls ->
+                    onNetwork(address, urls)
+                    showDeveloper = false
+                }
+            )
+            return@Box
+        }
+        val separate = streams.size > 1
+        val index = if (separate) uiState.receiversList.indexOf(uiState.selectedReceiver) else 0
+        val stream = streams.getOrNull(index).orEmpty()
+        androidx.compose.runtime.key(session, stream) {
+            if (stream.isNotEmpty()) NetworkVideo(stream)
+            else if (separate) Text("Нет адреса для ${uiState.receiverName(uiState.selectedReceiver)}",
+                modifier = Modifier.align(Alignment.Center), color = Color.White)
+        }
+        // Top-Left Menu Panel
+        TopLeftMenuPanel(
+            openDeveloper = { showDeveloper = true },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+        )
+
+        if (!androidx.compose.ui.platform.LocalInspectionMode.current) {
             val ctx = LocalContext.current
             Text(
                 text = latency?.let { "ESP • $it мс" } ?: "ESP • нет связи",
@@ -216,7 +228,7 @@ fun FpvVideoControlScreenContent(
                     .background(Color(0xEE12141C), RoundedCornerShape(6.dp))
                     .clickable {
                         runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
-                            .onFailure { showNetwork = true }
+                            .onFailure { showDeveloper = true }
                     }.padding(8.dp)
             )
         }
@@ -297,7 +309,7 @@ fun FpvVideoControlScreenContent(
 
 @Composable
 private fun TopLeftMenuPanel(
-    openNetwork: () -> Unit,
+    openDeveloper: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isMenuExpanded by remember { mutableStateOf(false) }
@@ -348,8 +360,9 @@ private fun TopLeftMenuPanel(
                 .border(1.dp, TacticalTheme.colors.redNeonBorder, RoundedCornerShape(6.dp)),
         ) {
             DropdownMenuItem(
-                text = { Text("Сеть и видео", color = Color.White) },
-                onClick = { isMenuExpanded = false; openNetwork() }
+                leadingIcon = { Icon(Icons.Rounded.Code, null, tint = RedNeonPrimary, modifier = Modifier.size(16.dp)) },
+                text = { Text("Режим разработчика", color = Color.White, fontSize = 12.sp) },
+                onClick = { isMenuExpanded = false; openDeveloper() }
             )
             DropdownMenuItem(
                 text = {
