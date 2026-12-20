@@ -8,6 +8,8 @@ plugins {
 }
 
 val hydraDji = providers.gradleProperty("hydraDji").orNull == "true"
+val hydraSdl = providers.gradleProperty("hydraSdl").orNull == "true"
+require(!hydraSdl || !hydraDji) { "Build SDL and DJI SDK diagnostics separately" }
 val djiKey = if (hydraDji) {
     val props = Properties()
     val local = rootProject.file("local.properties")
@@ -26,11 +28,12 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (hydraDji) "com.adanos.hydra" else "com.example.myapplication"
+        applicationId = if (hydraSdl) "com.adanos.hydra.sdl" else if (hydraDji) "com.adanos.hydra" else "com.example.myapplication"
         if (hydraDji) {
             ndk.abiFilters += "arm64-v8a"
             manifestPlaceholders["DJI_APP_KEY"] = djiKey.ifEmpty { "HYDRA_NO_KEY" }
         }
+        if (hydraSdl) ndk.abiFilters += "arm64-v8a"
         minSdk = 28
         targetSdk = 37
         versionCode = 1
@@ -49,6 +52,22 @@ android {
             pickFirsts += "**/libc++_shared.so"
         }
         packaging.resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
+    }
+    if (hydraSdl) {
+        val sdl = rootProject.file(".hydra-sdl")
+        require(sdl.resolve("src/joystick/hidapi/rm510.h").isFile) { "Run python tools/setup_sdl.py first" }
+        ndkVersion = "27.2.12479018"
+        sourceSets.getByName("main").java.srcDirs("src/sdl/java", sdl.resolve("android-project/app/src/main/java"))
+        listOf("debug", "release").forEach {
+            sourceSets.getByName(it).manifest.srcFile("src/sdl/AndroidManifest.xml")
+        }
+        packaging.jniLibs.useLegacyPackaging = true
+        externalNativeBuild {
+            cmake {
+                path = file("src/sdl/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
     }
     buildTypes {
         release {

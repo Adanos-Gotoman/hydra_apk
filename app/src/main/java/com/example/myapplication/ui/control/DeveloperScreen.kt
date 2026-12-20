@@ -57,6 +57,26 @@ internal fun DeveloperScreen(
                         Text(choice.label, color = if (choice == source) Color.White else Color.Gray)
                     }
                 }
+                val context = androidx.compose.ui.platform.LocalContext.current
+                if (context.packageName == "com.adanos.hydra.sdl") {
+                    var confirm by remember { mutableStateOf(false) }
+                    TextButton(onClick = { confirm = true }) { Text("SDL3") }
+                    if (confirm) AlertDialog(
+                        onDismissRequest = { confirm = false },
+                        title = { Text("Стендовый тест SDL3") },
+                        text = { Text("Выключите дрон и отсоедините передатчики. SDL может временно отключить системный драйвер xpad от 2CA3:1501. Штатные кнопки могут перестать работать. После теста перезагрузите пульт и проверьте его в DJI Pilot 2.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirm = false
+                                source = InputSource.ANDROID
+                                context.startActivity(android.content.Intent()
+                                    .setClassName(context, "com.example.myapplication.SdlTestActivity")
+                                    .putExtra("bench", true))
+                            }) { Text("Запустить тест") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } }
+                    )
+                }
                 when (source) {
                     InputSource.USB -> RcUsbStatus(usb)
                     InputSource.SDK -> DjiStatus(sdk)

@@ -12,9 +12,14 @@ jobs:
       matrix:
         include:
           - sdk: false
+            sdl: false
             artifact: hydra-debug
           - sdk: true
+            sdl: false
             artifact: hydra-dji-no-key
+          - sdk: false
+            sdl: true
+            artifact: hydra-sdl
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -24,10 +29,15 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - if: matrix.sdl
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1"
+          python3 tools/setup_sdl.py
+          cc -std=c11 -Wall -Werror tools/test_rm510.c -o /tmp/test_rm510 && /tmp/test_rm510
       - run: python3 firmware/tools/check_grids.py
       - run: python3 -B tools/test_rc_debug.py
       - run: python3 firmware/tools/generate_grids.py --check
-      - run: bash gradlew --no-daemon --no-configuration-cache -PhydraDji=${{ matrix.sdk }} :app:testDebugUnitTest :app:assembleDebug
+      - run: bash gradlew --no-daemon --no-configuration-cache -PhydraDji=${{ matrix.sdk }} -PhydraSdl=${{ matrix.sdl }} :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
