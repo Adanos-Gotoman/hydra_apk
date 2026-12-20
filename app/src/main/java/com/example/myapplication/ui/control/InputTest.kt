@@ -121,12 +121,12 @@ internal class InputMonitor {
 }
 
 @Composable
-internal fun InputTest(monitor: InputMonitor) {
+internal fun InputTest(monitor: InputMonitor, dji: Boolean = false) {
     var mode by remember { mutableIntStateOf(0) }
     var inventory by remember { mutableStateOf(false) }
     val activity = LocalActivity.current as? MainActivity
     DisposableEffect(activity, monitor) {
-        activity?.monitor = monitor
+        if (!dji) activity?.monitor = monitor
         onDispose {
             activity?.monitor = null
             monitor.release()
@@ -137,13 +137,13 @@ internal fun InputTest(monitor: InputMonitor) {
             Text(monitor.device.ifEmpty { "Двигайте стики, вращайте колёсики и нажимайте кнопки" },
                 Modifier.weight(1f), color = Color.White, fontSize = 14.sp, maxLines = 2)
             Text("Событий: ${monitor.count}", color = Color.LightGray, fontSize = 13.sp)
-            TextButton(onClick = { inventory = !inventory }) { Text(if (inventory) "К тесту" else "Устройства") }
+            if (!dji) TextButton(onClick = { inventory = !inventory }) { Text(if (inventory) "К тесту" else "Устройства") }
             TextButton(onClick = monitor::reset) { Text("Сбросить") }
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (inventory) DeviceList(Modifier.weight(1f)) else TestPanel("Оси и колёсики", Modifier.weight(1f)) {
                 Text("Движение: ${monitor.motions}  ${monitor.lastMotion}", color = Color.LightGray, fontSize = 13.sp)
-                if (monitor.axes.isEmpty()) Text("Нет событий осей Android", color = Color.LightGray)
+                if (monitor.axes.isEmpty()) Text(if (dji) "Данных осей от DJI пока нет" else "Нет событий осей Android", color = Color.LightGray)
                 for (label in monitor.axes.keys.sorted()) {
                     val sample = monitor.axes[label] ?: continue
                     Row {
@@ -193,7 +193,7 @@ internal fun InputTest(monitor: InputMonitor) {
                 if (monitor.buttons.isEmpty()) Text("Нажмите кнопку пульта", color = Color.LightGray)
             }
         }
-        Text("Только события Android. Команды на ESP32 не отправляются.",
+        Text(if (dji) "DJI SDK • только чтение пульта. Команды на ESP32 не отправляются." else "Только события Android. Команды на ESP32 не отправляются.",
             Modifier.padding(vertical = 8.dp), color = Color.LightGray, fontSize = 12.sp)
     }
 }

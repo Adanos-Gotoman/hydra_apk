@@ -47,7 +47,18 @@ internal fun DeveloperScreen(
             }
         }
         if (test) {
-            InputTest(monitor)
+            var dji by remember { mutableStateOf(false) }
+            val sdkMonitor = remember { InputMonitor() }
+            if (hasDjiSdk) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { dji = false }) { Text("Android", color = if (!dji) Color.White else Color.Gray) }
+                    TextButton(onClick = { dji = true }) { Text("DJI SDK", color = if (dji) Color.White else Color.Gray) }
+                    if (dji) DjiStatus(sdkMonitor)
+                }
+            }
+            androidx.compose.runtime.key(dji) {
+                InputTest(if (dji) sdkMonitor else monitor, dji)
+            }
         } else {
             Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(24.dp)) {

@@ -7,6 +7,14 @@ permissions:
   contents: read
 jobs:
   android:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: false
+            artifact: hydra-debug
+          - sdk: true
+            artifact: hydra-dji-no-key
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -18,10 +26,10 @@ jobs:
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - run: python3 firmware/tools/check_grids.py
       - run: python3 firmware/tools/generate_grids.py --check
-      - run: bash gradlew --no-daemon --no-configuration-cache :app:testDebugUnitTest :app:assembleDebug
+      - run: bash gradlew --no-daemon --no-configuration-cache -PhydraDji=${{ matrix.sdk }} :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: hydra-debug
+          name: ${{ matrix.artifact }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   firmware:

@@ -1,8 +1,22 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.devtools.ksp)
     alias(libs.plugins.jetbrains.kotlin.plugin.serialization)
+}
+
+val hydraDji = providers.gradleProperty("hydraDji").orNull == "true"
+val djiKey = if (hydraDji) {
+    val props = Properties()
+    val local = rootProject.file("local.properties")
+    if (local.isFile) local.inputStream().use { props.load(it) }
+    props.getProperty("DJI_APP_KEY", "").trim()
+} else ""
+
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(if (hydraDji) "src/dji/kotlin" else "src/plain/kotlin")
 }
 
 android {
@@ -12,7 +26,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.myapplication"
+        applicationId = if (hydraDji) "com.adanos.hydra" else "com.example.myapplication"
+        if (hydraDji) {
+            ndk.abiFilters += "arm64-v8a"
+            manifestPlaceholders["DJI_APP_KEY"] = djiKey.ifEmpty { "HYDRA_NO_KEY" }
+        }
         minSdk = 28
         targetSdk = 37
         versionCode = 1
@@ -21,6 +39,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (hydraDji) {
+        listOf("debug", "release").forEach {
+            sourceSets.getByName(it).manifest.srcFile("src/dji/AndroidManifest.xml")
+        }
+        packaging.jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/*.so"
+            pickFirsts += "**/libc++_shared.so"
+        }
+        packaging.resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
+    }
     buildTypes {
         release {
             optimization {
@@ -39,6 +68,12 @@ android {
 }
 
 dependencies {
+    if (hydraDji) {
+        val msdk = "5.18.0"
+        compileOnly("com.dji:dji-sdk-v5-aircraft-provided:$msdk")
+        implementation("com.dji:dji-sdk-v5-aircraft:$msdk")
+        runtimeOnly("com.dji:dji-sdk-v5-networkImp:$msdk")
+    }
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-exoplayer-rtsp:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")
