@@ -130,9 +130,12 @@ internal fun InputTest(monitor: InputMonitor, source: InputSource) {
     var mode by remember { mutableIntStateOf(0) }
     var inventory by remember { mutableStateOf(false) }
     val activity = LocalActivity.current as? MainActivity
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     DisposableEffect(activity, monitor) {
+        RcTrace.write(context, "test start source=$source")
         if (!external) activity?.monitor = monitor
         onDispose {
+            RcTrace.write(context, "test end source=$source events=${monitor.count} motion=${monitor.motions} axes=${monitor.axes.size} buttons=${monitor.buttons.size}")
             activity?.monitor = null
             monitor.release()
         }

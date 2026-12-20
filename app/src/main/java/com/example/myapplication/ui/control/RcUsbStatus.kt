@@ -44,16 +44,22 @@ internal fun RcUsbStatus(monitor: InputMonitor) {
         if (!run) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
+                RcTrace.write(context, "USB start selected=${selected ?: "auto"}")
                 status = "Поиск USB DJI…"
-                readUsb(context, monitor, selected, { details = true }) { status = it }
+                readUsb(context, monitor, selected, { details = true }) {
+                    if (status != it) RcTrace.write(context, "status=$it")
+                    status = it
+                }
                 run = false
             } catch (e: CancellationException) {
                 status = "Остановлено"
                 throw e
             } catch (e: Exception) {
                 status = "USB • ${e.javaClass.simpleName}"
+                RcTrace.write(context, "error=${e.javaClass.simpleName}")
                 run = false
             } finally {
+                RcTrace.write(context, "USB end")
                 monitor.release()
                 monitor.device = ""
             }
@@ -160,6 +166,12 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
                             showPicker: () -> Unit, status: (String) -> Unit) {
     val manager = context.getSystemService(UsbManager::class.java) ?: return status("USB Host недоступен")
     val devices = manager.djiDevices()
+    for (item in devices) {
+        RcTrace.write(context, "DJI pid=${item.productId.hex(4)} permission=${manager.hasPermission(item)} interfaces=${item.interfaceCount}")
+        for (port in item.ports()) {
+            RcTrace.write(context, "input=${port.choice()} packet=${port.input.maxPacketSize} interval=${port.input.interval}")
+        }
+    }
     if (devices.isEmpty()) return status("Android не показывает USB DJI")
     val device = if (selected == null) devices.singleOrNull()
         else devices.singleOrNull { it.deviceId == selected.device && it.productId == selected.product }
@@ -169,6 +181,7 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
     }
     status("Запрос доступа USB…")
     permit(context, manager, device)?.let { return status("${device.productId.hex(4)} • $it") }
+    RcTrace.write(context, "permission=true pid=${device.productId.hex(4)}")
     val current = manager.djiDevices().singleOrNull { it.deviceId == device.deviceId && it.productId == device.productId }
         ?: return status("USB изменился • повторите запуск")
     val ports = current.ports()
@@ -185,7 +198,9 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
             ?: return@withContext withContext(Dispatchers.Main) { status("USB не открылся") }
         try {
             // Never displace a system driver or write to the controller.
-            if (!connection.claimInterface(port.usb, false))
+            val claimed = connection.claimInterface(port.usb, false)
+            RcTrace.write(context, "$label open=true claim=$claimed force=false")
+            if (!claimed)
                 return@withContext withContext(Dispatchers.Main) { status("$label занят или недоступен") }
             val incoming = if (port.choice().interrupt) InterruptReader(connection, port.input) else null
             try {
@@ -196,9 +211,15 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
                 var received = 0L
                 var lastFrame = 0L
                 var report = 0L
+                var nextLog = 0L
+                var reads = 0L
+                var empty = 0L
+                var negative = 0L
+                val start = SystemClock.elapsedRealtime()
                 while (isActive) {
                     val n = incoming?.read(data) ?: connection.bulkTransfer(port.input, data, data.size, 150)
                     val now = SystemClock.elapsedRealtime()
+                    if (n < 0) negative++ else if (n == 0) empty++ else reads++
                     if (n > 0) {
                         bytes += n
                         received = now
@@ -213,6 +234,10 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
                     }
                     if (now >= report) {
                         report = now + 500
+                        if (now >= nextLog) {
+                            nextLog = now + 2000
+                            RcTrace.write(context, "$label ms=${now-start} dataReads=$reads empty=$empty negative=$negative bytes=$bytes DUML=${decoder.packets} RC=${decoder.rcPackets}")
+                        }
                         if (manager.deviceList[port.device.deviceName]?.deviceId != port.device.deviceId) {
                             withContext(Dispatchers.Main) { status("USB отключён") }
                             break
@@ -240,7 +265,8 @@ private suspend fun readUsb(context: Context, monitor: InputMonitor, selected: U
                 }
             } finally {
                 incoming?.close()
-                connection.releaseInterface(port.usb)
+                val released = connection.releaseInterface(port.usb)
+                RcTrace.write(context, "$label release=$released")
             }
         } finally {
             connection.close()
