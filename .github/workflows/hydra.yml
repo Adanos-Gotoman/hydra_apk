@@ -15,8 +15,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0"
       - run: python3 firmware/tools/check_grids.py
       - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
