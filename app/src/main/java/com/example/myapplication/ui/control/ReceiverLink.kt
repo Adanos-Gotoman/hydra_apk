@@ -7,6 +7,38 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal object ReceiverLink {
     @Volatile var address: String = "192.168.4.1"
+    @Volatile var manager: android.net.ConnectivityManager? = null
+
+    @Suppress("DEPRECATION")
+    private fun bindLocal(socket: DatagramSocket, host: InetAddress) {
+        val cm = manager ?: return
+        val net = cm.allNetworks.firstOrNull { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@firstOrNull false
+            (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) &&
+                cm.getLinkProperties(network)?.routes?.any { !it.isDefaultRoute && it.matches(host) } == true
+        }
+        net?.bindSocket(socket)
+    }
+
+    fun probe(): Long? = runCatching {
+        DatagramSocket().use { socket ->
+            val host = InetAddress.getByName(address)
+            bindLocal(socket, host)
+            socket.connect(host, 5008)
+            socket.soTimeout = 350
+            val data = ByteBuffer.allocate(12).put("HY2?".toByteArray()).putLong(nextId()).array()
+            val reply = DatagramPacket(ByteArray(13),13)
+            val start = System.nanoTime()
+            socket.send(DatagramPacket(data,12,host,5008))
+            socket.receive(reply)
+            val elapsed = System.nanoTime() - start
+            data[3] = '!'.code.toByte()
+            require(reply.length == 12 && reply.data.copyOf(12).contentEquals(data))
+            (elapsed / 1_000_000).coerceAtLeast(1)
+        }
+    }.getOrNull()
+
     private val clock = AtomicLong()
     fun nextId(): Long = clock.updateAndGet { maxOf(it + 1, System.currentTimeMillis()) }
 
@@ -31,6 +63,7 @@ internal object ReceiverLink {
         DatagramSocket().use { socket ->
             val host = InetAddress.getByName(address)
             val port = if (mhz == 0) 5006 else 5007
+            bindLocal(socket, host)
             socket.connect(host, port)
             socket.soTimeout = 250
             socket.send(DatagramPacket(data, 16, host, port))

@@ -4,6 +4,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.app.Activity
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.isActive
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +103,7 @@ fun FpvVideoControlScreen(
     }
     var session by remember { mutableStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(networkPrefs) {
+        ReceiverLink.manager = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
         ReceiverLink.address = networkPrefs.getString("esp", "192.168.4.1") ?: "192.168.4.1"
     }
     val choose: (String) -> Unit = { receiver ->
@@ -180,6 +183,35 @@ fun FpvVideoControlScreenContent(
                 .align(Alignment.TopStart)
                 .padding(12.dp)
         )
+
+        if (!androidx.compose.ui.platform.LocalInspectionMode.current) {
+            val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var latency by remember(session) { mutableStateOf<Long?>(null) }
+            androidx.compose.runtime.LaunchedEffect(owner, session) {
+                owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                    try {
+                        while (isActive) {
+                            latency = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                ReceiverLink.probe()
+                            }
+                            kotlinx.coroutines.delay(1000)
+                        }
+                    } finally { latency = null }
+                }
+            }
+            val ctx = LocalContext.current
+            Text(
+                text = latency?.let { "ESP • $it мс" } ?: "ESP • нет связи",
+                color = if (latency == null) Color(0xFFFFBD69) else Color(0xFF70E8B4),
+                fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 52.dp)
+                    .background(Color(0xEE12141C), RoundedCornerShape(6.dp))
+                    .clickable {
+                        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
+                            .onFailure { showNetwork = true }
+                    }.padding(8.dp)
+            )
+        }
 
         // Bottom Control Bar: Row of 3 translucent dark panels with red neon borders
         Row(

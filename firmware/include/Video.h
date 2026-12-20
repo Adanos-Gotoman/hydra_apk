@@ -27,3 +27,10 @@ inline void tramp(uint16_t freq,uint8_t *out) {
   out[0]=15; out[1]='F'; out[2]=freq&255; out[3]=freq>>8;
   out[14]=out[1]+out[2]+out[3];
 }
+
+// Health check has no receiver or tuning fields. Echo the request nonce.
+inline bool makePong(uint8_t* p, size_t n) {
+  if(n!=12 || memcmp(p,"HY2?",4)) return false;
+  p[3]='!';
+  return true;
+}

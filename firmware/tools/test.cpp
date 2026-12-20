@@ -2,6 +2,10 @@
 #include <cassert>
 int main(){
   Video v;
+  uint8_t probe[12]={72,89,50,63,1,2,3,4,5,6,7,8};
+  assert(!makePong(probe,11));
+  assert(makePong(probe,12) && probe[3]==33 && probe[11]==8);
+  assert(!makePong(probe,12));
   auto send=[&](char op,int id,int f,int seq){
     uint8_t b[16]={'H','Y','2',uint8_t(op),uint8_t(id),uint8_t(f),uint8_t(f>>8),uint8_t(seq)};
     b[15]=crc8(b,15);

@@ -52,7 +52,7 @@ bool startNetwork() {
   return WiFi.softAP("HYDRA-S3",apKey.c_str(),6,false,1);
 }
 #endif
-static SocketUDP rc, selectUdp, tuneUdp;
+static SocketUDP rc, selectUdp, tuneUdp, health;
 static Video video;
 static Bridge bridge;
 static QueueHandle_t pending[3];
@@ -105,16 +105,28 @@ void setup() {
   for(auto &q:pending) {q=xQueueCreate(1,sizeof(uint16_t)); if(!q) ESP.restart();}
   if(xTaskCreate(tuneTask,"tramp",4096,nullptr,1,nullptr)!=pdPASS) ESP.restart();
   if(!startNetwork() ||
-     !selectUdp.begin(5006) || !tuneUdp.begin(5007) || !rc.begin(5005)) {
+     !selectUdp.begin(5006) || !tuneUdp.begin(5007) || !rc.begin(5005) || !health.begin(5008)) {
     delay(2000); ESP.restart();
   }
 }
+void checkLink() {
+  int n=health.parsePacket();
+  if(!n) return;
+  uint8_t data[12];
+  if(n!=12) { health.flush(); return; }
+  if(health.read(data,12)!=12 || !makePong(data,12)) return;
+  IPAddress host=health.remoteIP();
+  uint16_t port=health.remotePort();
+  if(health.beginPacket(host,port)) { health.write(data,12); health.endPacket(); }
+}
+
 void loop() {
 #ifndef HYDRA_S3_ETH
   showWifiOnButton();
 #endif
   service(selectUdp,'S');
   service(tuneUdp,'F');
+  checkLink();
   bridge.expire(millis());
   int n=rc.parsePacket();
   if(n==42) {
