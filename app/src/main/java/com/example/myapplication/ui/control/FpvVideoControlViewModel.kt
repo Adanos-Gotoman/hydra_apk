@@ -77,7 +77,7 @@ class FpvVideoControlViewModel : ViewModel() {
     }
 
     fun onChannelSelected(band: String, channelIndex: Int, frequency: Int) {
-        if (frequency !in 1..9999) return
+        if (frequency !in tuningRange(_uiState.value.selectedReceiver)) return
         val t = Tuning(band, channelIndex, frequency)
         tuning[_uiState.value.selectedReceiver] = t
         _uiState.update { it.copy(selectedBand = band, selectedChannelIndex = channelIndex,
@@ -86,7 +86,7 @@ class FpvVideoControlViewModel : ViewModel() {
 
     fun manual(mhz: Int) {
         val state = _uiState.value
-        if (mhz !in 1..9999) return
+        if (mhz !in tuningRange(state.selectedReceiver)) return
         val band = state.frequencyBands.firstOrNull { it.name == state.selectedBand && mhz in it.frequencies }
             ?: state.frequencyBands.firstOrNull { mhz in it.frequencies }
         onChannelSelected(band?.name.orEmpty(), band?.let { it.frequencies.indexOf(mhz) + 1 } ?: 0, mhz)
@@ -95,7 +95,7 @@ class FpvVideoControlViewModel : ViewModel() {
     // Only explicit user actions send packets. Selection never tunes a receiver.
     fun transmit(receiver: String, mhz: Int) {
         val id = _uiState.value.receiversList.indexOf(receiver) + 1
-        if (id == 0 || mhz !in 0..9999) return
+        if (id == 0 || (mhz != 0 && mhz !in tuningRange(receiver))) return
         val lane = if (mhz == 0) 0 else id
         val seq = ReceiverLink.nextId()
         latest[lane] = seq

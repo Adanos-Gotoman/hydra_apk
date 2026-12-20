@@ -18,6 +18,9 @@ int main(){
   assert(!send('S',0,0,10) && !send('S',4,0,11) && !send('S',2,3300,12));
   assert(v.selected==3 && send('S',2,0,13));
   assert(v.requested[0]==1200 && v.requested[1]==3300 && v.requested[2]==5800);
+  assert(send('F',1,1000,14) && send('F',1,1450,15));
+  assert(!send('F',1,999,16) && !send('F',1,1451,17) && !send('F',1,5800,18));
+  assert(v.requested[0]==1450 && v.last[1]==15 && send('S',1,0,19));
   uint8_t b[16]; tramp(5800,b);
   assert(b[14]==4 && b[2]==168 && b[3]==22);
 }

@@ -95,6 +95,7 @@ class FpvVideoControlViewModelTest {
 
     @Test
     fun onChannelSelected_updatesBandChannelFrequencyActiveTextAndHidesGrid() {
+        viewModel.onReceiverSelected("VRX-3")
         viewModel.onFrequencyGridToggled()
         assertTrue(viewModel.uiState.value.isFrequencyGridVisible)
 
@@ -127,7 +128,7 @@ class FpvVideoControlViewModelTest {
         viewModel.setTable("VRX-3", listOf(
             com.example.myapplication.ui.control.FrequencyBand("F", listOf(5740,5760,5780,5800,5820,5840,5860,5880)),
             com.example.myapplication.ui.control.FrequencyBand("R", listOf(5658,5695,5732,5769,5806,5843,5880,5917))
-        ), "4.9")
+        ), "Сова 5.8")
         viewModel.manual(5880)
         assertEquals("F8 5880", viewModel.uiState.value.activeChannelText)
         viewModel.manual(5695)
@@ -140,9 +141,9 @@ class FpvVideoControlViewModelTest {
         viewModel.manual(1259)
         assertEquals("MAN 1259", viewModel.uiState.value.activeChannelText)
         viewModel.manual(4850)
-        assertEquals("MAN 4850", viewModel.uiState.value.activeChannelText)
+        assertEquals("MAN 1259", viewModel.uiState.value.activeChannelText)
         viewModel.manual(0)
-        assertEquals("MAN 4850", viewModel.uiState.value.activeChannelText)
+        assertEquals("MAN 1259", viewModel.uiState.value.activeChannelText)
         viewModel.onReceiverSelected("VRX-3")
         assertEquals("R7 5880", viewModel.uiState.value.activeChannelText)
     }
@@ -159,5 +160,21 @@ class FpvVideoControlViewModelTest {
         assertEquals(0, state.selectedFrequency)
         assertEquals("---", state.activeChannelText)
         assertEquals("Сова 5.8", state.receiverName(state.selectedReceiver))
+    }
+
+    @Test
+    fun sova12AcceptsBoundariesAndKeepsPreviousFrequencyOnInvalidInput() {
+        for (valid in listOf(1000, 1234, 1450)) {
+            viewModel.manual(valid)
+            assertEquals(valid, viewModel.uiState.value.selectedFrequency)
+            viewModel.onFrequencyGridToggled()
+            for (invalid in listOf(999, 1451, 5800)) {
+                viewModel.manual(invalid)
+                viewModel.transmit("VRX-1", invalid)
+                assertEquals(valid, viewModel.uiState.value.selectedFrequency)
+                assertTrue(viewModel.uiState.value.isFrequencyGridVisible)
+                assertEquals("", viewModel.uiState.value.tuneStatus)
+            }
+        }
     }
 }

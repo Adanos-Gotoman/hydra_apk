@@ -136,13 +136,13 @@ fun FpvVideoControlScreen(
         onReceiverSelected = choose,
         onToggleGrid = viewModel::onFrequencyGridToggled,
         onChannelSelected = { band, channel, mhz ->
-            if (mhz > 0 && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
+            if (mhz in tuningRange(uiState.selectedReceiver) && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
                 viewModel.onChannelSelected(band, channel, mhz)
                 viewModel.transmit(uiState.selectedReceiver, mhz)
             }
         },
         onManual = { mhz ->
-            if (mhz in 1..9999 && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
+            if (mhz in tuningRange(uiState.selectedReceiver) && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
                 viewModel.manual(mhz)
                 viewModel.transmit(uiState.selectedReceiver, mhz)
             }
@@ -762,16 +762,25 @@ private fun ReceiverChannelPanel(
 private fun Modifier.frequencyCellSize() = size(width = 44.dp, height = 26.dp)
 
 @Composable
-private fun ManualFrequencyCell(onManual: (Int) -> Unit) {
+private fun ManualFrequencyCell(range: IntRange, onManual: (Int) -> Unit) {
     // The draft exists only while this receiver's grid is open.
     var draft by remember { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val style = androidx.compose.ui.text.TextStyle(
         color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center,
     )
+    if (invalid) {
+        Text("${range.first}–${range.last} МГц", color = Color(0xFFFFBD69), fontSize = 11.sp)
+    }
     BasicTextField(
         value = draft,
-        onValueChange = { draft = it.filter { c -> c in '0'..'9' }.take(4) },
+        onValueChange = { value ->
+            if (value.length <= 4 && value.all { it in '0'..'9' }) {
+                draft = value
+                invalid = value.length == 4 && value.toInt() !in range
+            }
+        },
         singleLine = true,
         textStyle = style,
         cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
@@ -779,9 +788,11 @@ private fun ManualFrequencyCell(onManual: (Int) -> Unit) {
             keyboardType = KeyboardType.Number, imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = {
-            val mhz = draft.toIntOrNull()?.takeIf { it in 1..9999 } ?: return@KeyboardActions
-            focus.clearFocus()
-            onManual(mhz)
+            val mhz = draft.toIntOrNull()
+            if (mhz != null && mhz in range) {
+                focus.clearFocus()
+                onManual(mhz)
+            } else invalid = true
         }),
         modifier = Modifier.frequencyCellSize()
             .semantics { contentDescription = "Ручной ввод частоты в МГц" }
@@ -906,7 +917,12 @@ private fun FrequencyMatrixGridOverlay(
                     }
                 }
             }
-            androidx.compose.runtime.key(receiver) { ManualFrequencyCell(onManual) }
+            androidx.compose.runtime.key(receiver) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { ManualFrequencyCell(tuningRange(receiver), onManual) }
+            }
         }
     }
 }

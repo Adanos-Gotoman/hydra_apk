@@ -12,6 +12,7 @@ struct Video {
     if(id<1 || id>3 || (op!='S' && op!='F')) return false;
     uint16_t freq=p[5]+256*p[6];
     if(op=='S' ? freq!=0 : (freq<1 || freq>9999)) return false;
+    if(op=='F' && id==1 && (freq<1000 || freq>1450)) return false;
     uint64_t seq=0;
     for(int i=0;i<8;i++) seq|=uint64_t(p[7+i])<<(8*i);
     uint8_t lane=op=='S'?0:id;
