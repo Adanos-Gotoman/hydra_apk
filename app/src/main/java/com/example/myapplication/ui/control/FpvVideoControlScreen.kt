@@ -1,5 +1,8 @@
 package com.example.myapplication.ui.control
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.app.Activity
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -60,14 +63,79 @@ fun FpvVideoControlScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) android.widget.Toast.makeText(context, "Нет доступа к локальной сети", 1).show()
+    }
+    androidx.compose.runtime.LaunchedEffect(viewModel) {
+        if (android.os.Build.VERSION.SDK_INT >= 37 &&
+            context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != 0)
+            permission.launch("android.permission.ACCESS_LOCAL_NETWORK")
+        uiState.receiversList.forEachIndexed { index, receiver ->
+            runCatching {
+                val json = context.assets.open("receivers/vrx${index+1}.json")
+                    .bufferedReader().use { org.json.JSONObject(it.readText()) }
+                require(json.getInt("id") == index + 1)
+                val rows = json.getJSONArray("bands")
+                val bands = List(rows.length()) { i ->
+                    val row = rows.getJSONObject(i)
+                    val f = row.getJSONArray("frequencies")
+                    FrequencyBand(row.getString("name"), List(f.length()) { j ->
+                        if (f.isNull(j)) 0 else f.getInt(j).also { require(it in 1..9999) }
+                    })
+                }
+                require(bands.isNotEmpty() && bands.all { it.frequencies.isNotEmpty() })
+                viewModel.setTable(receiver, bands, json.getString("label"))
+            }.onFailure {
+                android.widget.Toast.makeText(context, "Ошибка сетки $receiver", 1).show()
+            }
+        }
+    }
+    val networkPrefs = remember { context.getSharedPreferences("hydra_network", 0) }
+    var streams by remember {
+        mutableStateOf(List(if (networkPrefs.getBoolean("separate", false)) 3 else 1) {
+            networkPrefs.getString("url$it", "").orEmpty()
+        })
+    }
+    var session by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(networkPrefs) {
+        ReceiverLink.address = networkPrefs.getString("esp", "192.168.50.2") ?: "192.168.50.2"
+    }
+    val choose: (String) -> Unit = { receiver ->
+        viewModel.onReceiverSelected(receiver)
+        if (streams.size == 1) viewModel.transmit(receiver, 0)
+    }
     FpvVideoControlScreenContent(
         uiState = uiState,
+        streams = streams,
+        session = session,
+        onNetwork = { address, urls ->
+            ReceiverLink.address = address
+            streams = urls
+            val editor = networkPrefs.edit().putString("esp", address).putBoolean("separate", urls.size > 1)
+            for (i in 0..2) editor.putString("url$i", urls.getOrNull(i).orEmpty())
+            editor.apply()
+            session++
+        },
         onPowerPresetSelected = viewModel::onPowerPresetSelected,
         onAmplifierSliderChanged = viewModel::onAmplifierSliderChanged,
         onReceiverDropdownToggled = viewModel::onReceiverDropdownToggled,
-        onReceiverSelected = viewModel::onReceiverSelected,
+        onReceiverSelected = choose,
         onToggleGrid = viewModel::onFrequencyGridToggled,
-        onChannelSelected = viewModel::onChannelSelected,
+        onChannelSelected = { band, channel, mhz ->
+            if (mhz > 0 && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
+                viewModel.onChannelSelected(band, channel, mhz)
+                viewModel.transmit(uiState.selectedReceiver, mhz)
+            }
+        },
+        onManual = { mhz ->
+            if (mhz in 1..9999 && uiState.selectedReceiver == viewModel.uiState.value.selectedReceiver) {
+                viewModel.manual(mhz)
+                viewModel.transmit(uiState.selectedReceiver, mhz)
+            }
+        },
         modifier = modifier,
     )
 }
@@ -82,14 +150,32 @@ fun FpvVideoControlScreenContent(
     onToggleGrid: () -> Unit,
     onChannelSelected: (band: String, channelIndex: Int, frequency: Int) -> Unit,
     modifier: Modifier = Modifier,
+    onManual: (Int) -> Unit = {},
+    streams: List<String> = listOf(""),
+    session: Int = 0,
+    onNetwork: (String, List<String>) -> Unit = { _, _ -> },
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(TacticalTheme.colors.viewportBackground)
     ) {
+        var showNetwork by remember { mutableStateOf(false) }
+        val separate = streams.size > 1
+        val index = if (separate) uiState.receiversList.indexOf(uiState.selectedReceiver) else 0
+        val stream = streams.getOrNull(index).orEmpty()
+        androidx.compose.runtime.key(session, stream) {
+            if (stream.isNotEmpty()) NetworkVideo(stream)
+            else if (separate) Text("Нет адреса для ${uiState.selectedReceiver}",
+                modifier = Modifier.align(Alignment.Center), color = Color.White)
+        }
+        if (showNetwork) NetworkDialog(streams, { showNetwork = false }) { address, urls ->
+            onNetwork(address, urls)
+            showNetwork = false
+        }
         // Top-Left Menu Panel
         TopLeftMenuPanel(
+            openNetwork = { showNetwork = true },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(12.dp)
@@ -149,14 +235,49 @@ fun FpvVideoControlScreenContent(
                 onChannelSelected = onChannelSelected,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = 112.dp)
+                    .padding(top = 80.dp, end = 12.dp, bottom = 112.dp)
             )
+        }
+        Column(
+            Modifier.align(Alignment.TopEnd).padding(8.dp)
+                .background(Color(0xEE12141C), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp)
+        ) {
+            var digits by remember(uiState.selectedReceiver) { mutableStateOf("") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                uiState.receiversList.forEach { receiver ->
+                    androidx.compose.material3.TextButton(onClick = { onReceiverSelected(receiver) }) {
+                        Text(receiver, color = if (receiver == uiState.selectedReceiver) RedNeonPrimary else Color.White)
+                    }
+                }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = digits,
+                    onValueChange = { digits = it.filter { c -> c in '0'..'9' }.take(4) },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.border(1.dp, Color.Gray).padding(8.dp).size(54.dp, 24.dp)
+                )
+                val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                val manualMHz = digits.toIntOrNull()?.takeIf { it in 1..9999 }
+                androidx.compose.material3.TextButton(
+                    enabled = manualMHz != null,
+                    onClick = {
+                        manualMHz?.let(onManual)
+                        focus.clearFocus()
+                    }
+                ) { Text("МГц", color = if (manualMHz != null) Color.White else Color.Gray) }
+            }
+            Text(listOf(uiState.label, if (separate) "RTSP ${uiState.selectedReceiver}" else uiState.routeStatus, uiState.tuneStatus).filter { it.isNotBlank() }
+                .joinToString(" • "), color = Color.LightGray, fontSize = 11.sp)
         }
     }
 }
 
 @Composable
 private fun TopLeftMenuPanel(
+    openNetwork: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isMenuExpanded by remember { mutableStateOf(false) }
@@ -206,6 +327,10 @@ private fun TopLeftMenuPanel(
                 .background(Color(0xFF161823))
                 .border(1.dp, TacticalTheme.colors.redNeonBorder, RoundedCornerShape(6.dp)),
         ) {
+            DropdownMenuItem(
+                text = { Text("Сеть и видео", color = Color.White) },
+                onClick = { isMenuExpanded = false; openNetwork() }
+            )
             DropdownMenuItem(
                 text = {
                     Row(
@@ -621,6 +746,7 @@ private fun FrequencyMatrixGridOverlay(
     onChannelSelected: (band: String, channelIndex: Int, frequency: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val count = maxOf(8, frequencyBands.maxOfOrNull { it.frequencies.size } ?: 0)
     val bandsToDisplay = if (frequencyBands.isEmpty()) {
         FpvVideoControlUiState.DEFAULT_EMPTY_BANDS
     } else {
@@ -635,6 +761,7 @@ private fun FrequencyMatrixGridOverlay(
             .padding(8.dp)
     ) {
         Column(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // Header Row: [Corner], CH1, CH2, ..., CH8
@@ -648,7 +775,7 @@ private fun FrequencyMatrixGridOverlay(
                     contentAlignment = Alignment.Center
                 ) {}
 
-                (1..8).forEach { ch ->
+                (1..count).forEach { ch ->
                     Box(
                         modifier = Modifier.size(width = 44.dp, height = 24.dp),
                         contentAlignment = Alignment.Center
@@ -683,7 +810,7 @@ private fun FrequencyMatrixGridOverlay(
                     }
 
                     // 8 Channel Frequencies
-                    (1..8).forEach { ch ->
+                    (1..count).forEach { ch ->
                         val frequency = frequencies.getOrNull(ch - 1) ?: 0
                         val isSelected = (bandName == selectedBand && ch == selectedChannelIndex)
                         val freqText = if (frequency > 0) frequency.toString() else ""

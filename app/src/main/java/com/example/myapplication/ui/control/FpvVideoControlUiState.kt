@@ -7,7 +7,10 @@ data class FrequencyBand(
 
 data class FpvVideoControlUiState(
     val selectedReceiver: String = "VRX-1",
-    val receiversList: List<String> = listOf("VRX-1"),
+    val label: String = "",
+    val routeStatus: String = "Выход не проверен",
+    val tuneStatus: String = "",
+    val receiversList: List<String> = listOf("VRX-1", "VRX-2", "VRX-3"),
     val isReceiverDropdownExpanded: Boolean = false,
     val selectedPowerPreset: String = "PWR-3",
     val availablePowerPresets: List<String> = listOf("PWR-1", "PWR-2", "PWR-3"),

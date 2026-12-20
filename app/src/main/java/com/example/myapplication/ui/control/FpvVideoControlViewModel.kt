@@ -6,6 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.Locale
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class FpvVideoControlViewModel : ViewModel() {
 
@@ -34,30 +38,81 @@ class FpvVideoControlViewModel : ViewModel() {
         }
     }
 
-    fun onReceiverSelected(receiver: String) {
-        _uiState.update { currentState ->
-            currentState.copy(
-                selectedReceiver = receiver,
-                isReceiverDropdownExpanded = false,
-            )
+    private data class Tuning(val band: String = "", val ch: Int = 0, val mhz: Int = 0) {
+        val label get() = when {
+            mhz == 0 -> "---"
+            ch == 0 -> "MAN $mhz"
+            else -> "$band$ch $mhz"
         }
+    }
+    private val tuning = mutableMapOf<String, Tuning>()
+    private data class Profile(val label: String, val bands: List<FrequencyBand>)
+    private val tables = mutableMapOf<String, Profile>()
+    private val status = mutableMapOf<String, String>()
+    private val latest = LongArray(4)
+
+    fun setTable(receiver: String, bands: List<FrequencyBand>, label: String) {
+        tables[receiver] = Profile(label, bands)
+        if (_uiState.value.selectedReceiver == receiver)
+            _uiState.update { it.copy(frequencyBands = bands, label = label) }
+    }
+
+    fun onReceiverSelected(receiver: String) {
+        if (receiver !in _uiState.value.receiversList) return
+        val t = tuning[receiver] ?: Tuning()
+        _uiState.update { it.copy(
+            selectedReceiver = receiver, isReceiverDropdownExpanded = false,
+            isFrequencyGridVisible = false, frequencyBands = tables[receiver]?.bands.orEmpty(),
+            label = tables[receiver]?.label.orEmpty(),
+            selectedBand = t.band, selectedFrequency = t.mhz, selectedChannelIndex = t.ch,
+            activeChannelText = t.label, tuneStatus = status[receiver].orEmpty(),
+            routeStatus = "Выход не проверен"
+        ) }
     }
 
     fun onFrequencyGridToggled() {
-        _uiState.update { currentState ->
-            currentState.copy(isFrequencyGridVisible = !currentState.isFrequencyGridVisible)
-        }
+        _uiState.update { it.copy(isFrequencyGridVisible = !it.isFrequencyGridVisible) }
     }
 
     fun onChannelSelected(band: String, channelIndex: Int, frequency: Int) {
-        _uiState.update { currentState ->
-            currentState.copy(
-                selectedBand = band,
-                selectedChannelIndex = channelIndex,
-                selectedFrequency = frequency,
-                activeChannelText = "$band$channelIndex $frequency",
-                isFrequencyGridVisible = false,
-            )
+        if (frequency !in 1..9999) return
+        val t = Tuning(band, channelIndex, frequency)
+        tuning[_uiState.value.selectedReceiver] = t
+        _uiState.update { it.copy(selectedBand = band, selectedChannelIndex = channelIndex,
+            selectedFrequency = frequency, activeChannelText = t.label, isFrequencyGridVisible = false) }
+    }
+
+    fun manual(mhz: Int) {
+        val state = _uiState.value
+        if (mhz !in 1..9999) return
+        val band = state.frequencyBands.firstOrNull { it.name == state.selectedBand && mhz in it.frequencies }
+            ?: state.frequencyBands.firstOrNull { mhz in it.frequencies }
+        onChannelSelected(band?.name.orEmpty(), band?.let { it.frequencies.indexOf(mhz) + 1 } ?: 0, mhz)
+    }
+
+    // Only explicit user actions send packets. Selection never tunes a receiver.
+    fun transmit(receiver: String, mhz: Int) {
+        val id = _uiState.value.receiversList.indexOf(receiver) + 1
+        if (id == 0 || mhz !in 0..9999) return
+        val lane = if (mhz == 0) 0 else id
+        val seq = ReceiverLink.nextId()
+        latest[lane] = seq
+        fun display(message: String) {
+            if (lane == 0) _uiState.update { it.copy(routeStatus = message) }
+            else {
+                status[receiver] = message
+                if (_uiState.value.selectedReceiver == receiver)
+                    _uiState.update { it.copy(tuneStatus = message) }
+            }
+        }
+        display(if (lane == 0) "Выбор…" else "Частота…")
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { ReceiverLink.send(id, mhz, seq) }
+            if (latest[lane] == seq) display(when {
+                lane == 0 -> if (ok) "GPIO $receiver" else "Выход не подтверждён"
+                ok -> "Запрос принят ESP"
+                else -> "Нет ответа по частоте"
+            })
         }
     }
 

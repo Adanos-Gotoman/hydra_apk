@@ -21,7 +21,7 @@ class FpvVideoControlViewModelTest {
         val state = viewModel.uiState.value
 
         assertEquals("VRX-1", state.selectedReceiver)
-        assertEquals(listOf("VRX-1"), state.receiversList)
+        assertEquals(listOf("VRX-1", "VRX-2", "VRX-3"), state.receiversList)
         assertFalse(state.isReceiverDropdownExpanded)
 
         assertEquals("PWR-3", state.selectedPowerPreset)
@@ -114,5 +114,36 @@ class FpvVideoControlViewModelTest {
         assertEquals("15,0 Вт", FpvVideoControlViewModel.calculateWattageReadout(50f))
         assertEquals("0,0 Вт", FpvVideoControlViewModel.calculateWattageReadout(0f))
         assertEquals("30,0 Вт", FpvVideoControlViewModel.calculateWattageReadout(100f))
+    }
+
+    @Test
+    fun independentTuningAndDuplicateChannels() {
+        viewModel.setTable("VRX-1", listOf(
+            com.example.myapplication.ui.control.FrequencyBand("A", listOf(1120,1160,1200,1240,1280,1320,1360,1258))
+        ), "1.2")
+        viewModel.manual(1258)
+        assertEquals("A8 1258", viewModel.uiState.value.activeChannelText)
+        viewModel.onReceiverSelected("VRX-3")
+        viewModel.setTable("VRX-3", listOf(
+            com.example.myapplication.ui.control.FrequencyBand("F", listOf(5740,5760,5780,5800,5820,5840,5860,5880)),
+            com.example.myapplication.ui.control.FrequencyBand("R", listOf(5658,5695,5732,5769,5806,5843,5880,5917))
+        ), "4.9")
+        viewModel.manual(5880)
+        assertEquals("F8 5880", viewModel.uiState.value.activeChannelText)
+        viewModel.manual(5695)
+        viewModel.manual(5880)
+        assertEquals("R7 5880", viewModel.uiState.value.activeChannelText)
+        viewModel.onReceiverSelected("VRX-2")
+        assertEquals("---", viewModel.uiState.value.activeChannelText)
+        viewModel.onReceiverSelected("VRX-1")
+        assertEquals("A8 1258", viewModel.uiState.value.activeChannelText)
+        viewModel.manual(1259)
+        assertEquals("MAN 1259", viewModel.uiState.value.activeChannelText)
+        viewModel.manual(4850)
+        assertEquals("MAN 4850", viewModel.uiState.value.activeChannelText)
+        viewModel.manual(0)
+        assertEquals("MAN 4850", viewModel.uiState.value.activeChannelText)
+        viewModel.onReceiverSelected("VRX-3")
+        assertEquals("R7 5880", viewModel.uiState.value.activeChannelText)
     }
 }
