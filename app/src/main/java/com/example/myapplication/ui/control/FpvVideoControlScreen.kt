@@ -3,6 +3,14 @@ package com.example.myapplication.ui.control
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.app.Activity
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.isActive
@@ -169,10 +177,10 @@ fun FpvVideoControlScreenContent(
         val stream = streams.getOrNull(index).orEmpty()
         androidx.compose.runtime.key(session, stream) {
             if (stream.isNotEmpty()) NetworkVideo(stream)
-            else if (separate) Text("Нет адреса для ${uiState.selectedReceiver}",
+            else if (separate) Text("Нет адреса для ${uiState.receiverName(uiState.selectedReceiver)}",
                 modifier = Modifier.align(Alignment.Center), color = Color.White)
         }
-        if (showNetwork) NetworkDialog(streams, { showNetwork = false }) { address, urls ->
+        if (showNetwork) NetworkDialog(uiState.receiversList.map(uiState::receiverName), streams, { showNetwork = false }) { address, urls ->
             onNetwork(address, urls)
             showNetwork = false
         }
@@ -213,6 +221,16 @@ fun FpvVideoControlScreenContent(
             )
         }
 
+        val status = listOfNotNull(
+            uiState.routeStatus.takeIf { !separate && it != "Выход не проверен" },
+            uiState.tuneStatus.takeIf { it.isNotBlank() }
+        ).joinToString(" • ")
+        if (status.isNotEmpty()) Text(
+            status, fontSize = 10.sp, color = Color.LightGray,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 90.dp)
+                .background(Color(0xCC12141C), RoundedCornerShape(4.dp)).padding(4.dp)
+        )
+
         // Bottom Control Bar: Row of 3 translucent dark panels with red neon borders
         Row(
             modifier = Modifier
@@ -247,6 +265,7 @@ fun FpvVideoControlScreenContent(
             ReceiverChannelPanel(
                 selectedReceiver = uiState.selectedReceiver,
                 receiversList = uiState.receiversList,
+                receiverName = uiState::receiverName,
                 isDropdownExpanded = uiState.isReceiverDropdownExpanded,
                 onDropdownToggled = onReceiverDropdownToggled,
                 onReceiverSelected = onReceiverSelected,
@@ -261,49 +280,18 @@ fun FpvVideoControlScreenContent(
         // Frequency Matrix Grid Overlay (Collapsible overlay positioned 8dp above bottom-right panel)
         if (uiState.isFrequencyGridVisible) {
             FrequencyMatrixGridOverlay(
+                receiver = uiState.selectedReceiver,
+                onManual = onManual,
                 frequencyBands = uiState.frequencyBands,
                 selectedBand = uiState.selectedBand,
                 selectedChannelIndex = uiState.selectedChannelIndex,
                 onChannelSelected = onChannelSelected,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(top = 80.dp, end = 12.dp, bottom = 112.dp)
+                    .padding(top = 8.dp, end = 12.dp, bottom = 112.dp)
             )
         }
-        Column(
-            Modifier.align(Alignment.TopEnd).padding(8.dp)
-                .background(Color(0xEE12141C), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp)
-        ) {
-            var digits by remember(uiState.selectedReceiver) { mutableStateOf("") }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                uiState.receiversList.forEach { receiver ->
-                    androidx.compose.material3.TextButton(onClick = { onReceiverSelected(receiver) }) {
-                        Text(receiver, color = if (receiver == uiState.selectedReceiver) RedNeonPrimary else Color.White)
-                    }
-                }
-                androidx.compose.foundation.text.BasicTextField(
-                    value = digits,
-                    onValueChange = { digits = it.filter { c -> c in '0'..'9' }.take(4) },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    modifier = Modifier.border(1.dp, Color.Gray).padding(8.dp).size(54.dp, 24.dp)
-                )
-                val focus = androidx.compose.ui.platform.LocalFocusManager.current
-                val manualMHz = digits.toIntOrNull()?.takeIf { it in 1..9999 }
-                androidx.compose.material3.TextButton(
-                    enabled = manualMHz != null,
-                    onClick = {
-                        manualMHz?.let(onManual)
-                        focus.clearFocus()
-                    }
-                ) { Text("МГц", color = if (manualMHz != null) Color.White else Color.Gray) }
-            }
-            Text(listOf(uiState.label, if (separate) "RTSP ${uiState.selectedReceiver}" else uiState.routeStatus, uiState.tuneStatus).filter { it.isNotBlank() }
-                .joinToString(" • "), color = Color.LightGray, fontSize = 11.sp)
-        }
+
     }
 }
 
@@ -654,6 +642,7 @@ private fun TransmitterControlPanel(
 private fun ReceiverChannelPanel(
     selectedReceiver: String,
     receiversList: List<String>,
+    receiverName: (String) -> String,
     isDropdownExpanded: Boolean,
     onDropdownToggled: (Boolean) -> Unit,
     onReceiverSelected: (String) -> Unit,
@@ -706,7 +695,7 @@ private fun ReceiverChannelPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = selectedReceiver,
+                                text = receiverName(selectedReceiver),
                                 color = TacticalTheme.colors.textPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
@@ -733,7 +722,7 @@ private fun ReceiverChannelPanel(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = receiver,
+                                        text = receiverName(receiver),
                                         color = if (receiver == selectedReceiver) RedNeonPrimary else Color.White,
                                         fontSize = 12.sp,
                                         fontWeight = if (receiver == selectedReceiver) FontWeight.Bold else FontWeight.Normal
@@ -770,8 +759,48 @@ private fun ReceiverChannelPanel(
     }
 }
 
+private fun Modifier.frequencyCellSize() = size(width = 44.dp, height = 26.dp)
+
+@Composable
+private fun ManualFrequencyCell(onManual: (Int) -> Unit) {
+    // The draft exists only while this receiver's grid is open.
+    var draft by remember { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val style = androidx.compose.ui.text.TextStyle(
+        color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center,
+    )
+    BasicTextField(
+        value = draft,
+        onValueChange = { draft = it.filter { c -> c in '0'..'9' }.take(4) },
+        singleLine = true,
+        textStyle = style,
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number, imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = {
+            val mhz = draft.toIntOrNull()?.takeIf { it in 1..9999 } ?: return@KeyboardActions
+            focus.clearFocus()
+            onManual(mhz)
+        }),
+        modifier = Modifier.frequencyCellSize()
+            .semantics { contentDescription = "Ручной ввод частоты в МГц" }
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0x33161922))
+            .border(1.dp, RedNeonPrimary, RoundedCornerShape(4.dp)),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (draft.isEmpty()) Text("МГц", style = style, color = RedNeonPrimary)
+                inner()
+            }
+        },
+    )
+}
+
 @Composable
 private fun FrequencyMatrixGridOverlay(
+    receiver: String,
+    onManual: (Int) -> Unit,
     frequencyBands: List<FrequencyBand>,
     selectedBand: String,
     selectedChannelIndex: Int,
@@ -792,88 +821,92 @@ private fun FrequencyMatrixGridOverlay(
             .border(1.5.dp, RedNeonPrimary, RoundedCornerShape(8.dp))
             .padding(8.dp)
     ) {
-        Column(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            // Header Row: [Corner], CH1, CH2, ..., CH8
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.weight(1f, fill = false)
+                    .horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Empty corner cell
-                Box(
-                    modifier = Modifier.size(width = 28.dp, height = 24.dp),
-                    contentAlignment = Alignment.Center
-                ) {}
-
-                (1..count).forEach { ch ->
-                    Box(
-                        modifier = Modifier.size(width = 44.dp, height = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "CH$ch",
-                            color = RedNeonPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            // Band Rows
-            bandsToDisplay.forEach { (bandName, frequencies) ->
+                // Header Row: [Corner], CH1, CH2, ..., CH8
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Band Label Cell
+                    // Empty corner cell
                     Box(
-                        modifier = Modifier.size(width = 28.dp, height = 26.dp),
+                        modifier = Modifier.size(width = 28.dp, height = 24.dp),
                         contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = bandName,
-                            color = RedNeonPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    ) {}
 
-                    // 8 Channel Frequencies
                     (1..count).forEach { ch ->
-                        val frequency = frequencies.getOrNull(ch - 1) ?: 0
-                        val isSelected = (bandName == selectedBand && ch == selectedChannelIndex)
-                        val freqText = if (frequency > 0) frequency.toString() else ""
-
                         Box(
-                            modifier = Modifier
-                                .size(width = 44.dp, height = 26.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    if (isSelected) Color(0x99FF2A2A) else Color(0x33161922)
-                                )
-                                .border(
-                                    width = if (isSelected) 2.dp else 0.5.dp,
-                                    color = if (isSelected) RedNeonPrimary else Color(0x40383E50),
-                                    shape = RoundedCornerShape(4.dp)
-                                )
-                                .clickable(enabled = frequency > 0) {
-                                    onChannelSelected(bandName, ch, frequency)
-                                },
+                            modifier = Modifier.size(width = 44.dp, height = 24.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = freqText,
-                                color = if (isSelected) Color.White else TacticalTheme.colors.textSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                text = "CH$ch",
+                                color = RedNeonPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
+
+                // Band Rows
+                bandsToDisplay.forEach { (bandName, frequencies) ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Band Label Cell
+                        Box(
+                            modifier = Modifier.size(width = 28.dp, height = 26.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = bandName,
+                                color = RedNeonPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        // 8 Channel Frequencies
+                        (1..count).forEach { ch ->
+                            val frequency = frequencies.getOrNull(ch - 1) ?: 0
+                            val isSelected = (bandName == selectedBand && ch == selectedChannelIndex)
+                            val freqText = if (frequency > 0) frequency.toString() else ""
+
+                            Box(
+                                modifier = Modifier
+                                    .frequencyCellSize()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        if (isSelected) Color(0x99FF2A2A) else Color(0x33161922)
+                                    )
+                                    .border(
+                                        width = if (isSelected) 2.dp else 0.5.dp,
+                                        color = if (isSelected) RedNeonPrimary else Color(0x40383E50),
+                                        shape = RoundedCornerShape(4.dp)
+                                    )
+                                    .clickable(enabled = frequency > 0) {
+                                        onChannelSelected(bandName, ch, frequency)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = freqText,
+                                    color = if (isSelected) Color.White else TacticalTheme.colors.textSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                }
             }
+            androidx.compose.runtime.key(receiver) { ManualFrequencyCell(onManual) }
         }
     }
 }

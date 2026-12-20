@@ -46,15 +46,18 @@ class FpvVideoControlViewModel : ViewModel() {
         }
     }
     private val tuning = mutableMapOf<String, Tuning>()
-    private data class Profile(val label: String, val bands: List<FrequencyBand>)
-    private val tables = mutableMapOf<String, Profile>()
+    private val tables = mutableMapOf<String, List<FrequencyBand>>()
     private val status = mutableMapOf<String, String>()
     private val latest = LongArray(4)
 
     fun setTable(receiver: String, bands: List<FrequencyBand>, label: String) {
-        tables[receiver] = Profile(label, bands)
-        if (_uiState.value.selectedReceiver == receiver)
-            _uiState.update { it.copy(frequencyBands = bands, label = label) }
+        tables[receiver] = bands
+        _uiState.update { state ->
+            state.copy(
+                receiverNames = state.receiverNames + (receiver to label),
+                frequencyBands = if (receiver == state.selectedReceiver) bands else state.frequencyBands,
+            )
+        }
     }
 
     fun onReceiverSelected(receiver: String) {
@@ -62,8 +65,7 @@ class FpvVideoControlViewModel : ViewModel() {
         val t = tuning[receiver] ?: Tuning()
         _uiState.update { it.copy(
             selectedReceiver = receiver, isReceiverDropdownExpanded = false,
-            isFrequencyGridVisible = false, frequencyBands = tables[receiver]?.bands.orEmpty(),
-            label = tables[receiver]?.label.orEmpty(),
+            isFrequencyGridVisible = false, frequencyBands = tables[receiver].orEmpty(),
             selectedBand = t.band, selectedFrequency = t.mhz, selectedChannelIndex = t.ch,
             activeChannelText = t.label, tuneStatus = status[receiver].orEmpty(),
             routeStatus = "Выход не проверен"
@@ -109,7 +111,7 @@ class FpvVideoControlViewModel : ViewModel() {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { ReceiverLink.send(id, mhz, seq) }
             if (latest[lane] == seq) display(when {
-                lane == 0 -> if (ok) "GPIO $receiver" else "Выход не подтверждён"
+                lane == 0 -> if (ok) "GPIO ${_uiState.value.receiverName(receiver)}" else "Выход не подтверждён"
                 ok -> "Запрос принят ESP"
                 else -> "Нет ответа по частоте"
             })

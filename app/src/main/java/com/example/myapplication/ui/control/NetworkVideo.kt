@@ -24,7 +24,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
 @Composable
-internal fun NetworkDialog(initial: List<String>, dismiss: () -> Unit, save: (String,List<String>) -> Unit) {
+internal fun NetworkDialog(receiverNames: List<String>, initial: List<String>, dismiss: () -> Unit, save: (String,List<String>) -> Unit) {
     var address by remember { mutableStateOf(ReceiverLink.address) }
     var streams by remember { mutableStateOf(initial) }
     var separate by remember { mutableStateOf(initial.size > 1) }
@@ -53,7 +53,7 @@ internal fun NetworkDialog(initial: List<String>, dismiss: () -> Unit, save: (St
             active.forEachIndexed { index, current ->
                 OutlinedTextField(current, { value ->
                     streams = streams.toMutableList().also { it[index] = value.trim() }
-                }, singleLine = true, label = { Text(if (separate) "RTSP VRX-${index+1}" else "RTSP H.264") })
+                }, singleLine = true, label = { Text(if (separate) "RTSP ${receiverNames[index]}" else "RTSP H.264") })
             }
             Text("Без логина, пароля и параметров. Для отдельных потоков заполните хотя бы два адреса.")
         }

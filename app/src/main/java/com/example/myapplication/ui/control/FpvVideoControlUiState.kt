@@ -7,7 +7,9 @@ data class FrequencyBand(
 
 data class FpvVideoControlUiState(
     val selectedReceiver: String = "VRX-1",
-    val label: String = "",
+    val receiverNames: Map<String, String> = mapOf(
+        "VRX-1" to "Сова 1.2", "VRX-2" to "Сова 3.3", "VRX-3" to "Сова 5.8",
+    ),
     val routeStatus: String = "Выход не проверен",
     val tuneStatus: String = "",
     val receiversList: List<String> = listOf("VRX-1", "VRX-2", "VRX-3"),
@@ -23,6 +25,8 @@ data class FpvVideoControlUiState(
     val isFrequencyGridVisible: Boolean = false,
     val frequencyBands: List<FrequencyBand> = DEFAULT_EMPTY_BANDS,
 ) {
+    fun receiverName(id: String) = receiverNames[id] ?: id
+
     companion object {
         val DEFAULT_EMPTY_BANDS: List<FrequencyBand> = listOf(
             FrequencyBand("A"),

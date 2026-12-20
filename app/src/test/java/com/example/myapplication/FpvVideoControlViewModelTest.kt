@@ -146,4 +146,18 @@ class FpvVideoControlViewModelTest {
         viewModel.onReceiverSelected("VRX-3")
         assertEquals("R7 5880", viewModel.uiState.value.activeChannelText)
     }
+
+    @Test
+    fun receiverListUsesDisplayNamesWithoutSelectingAFrequency() {
+        val initial = viewModel.uiState.value
+        assertEquals(listOf("Сова 1.2", "Сова 3.3", "Сова 5.8"),
+            initial.receiversList.map(initial::receiverName))
+        viewModel.onFrequencyGridToggled()
+        viewModel.onReceiverSelected("VRX-3")
+        val state = viewModel.uiState.value
+        assertFalse(state.isFrequencyGridVisible)
+        assertEquals(0, state.selectedFrequency)
+        assertEquals("---", state.activeChannelText)
+        assertEquals("Сова 5.8", state.receiverName(state.selectedReceiver))
+    }
 }
