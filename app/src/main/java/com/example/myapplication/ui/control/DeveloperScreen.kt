@@ -35,8 +35,7 @@ internal fun DeveloperScreen(
             TextButton(onClick = dismiss) { Text("Назад") }
             Text("Режим разработчика", Modifier.weight(1f).padding(start = 12.dp),
                 color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(latency?.let { "ESP • $it мс" } ?: "ESP • нет связи",
-                color = if (latency == null) Color(0xFFFFBD69) else Color(0xFF70E8B4), fontSize = 13.sp)
+            EspStatus(latency, fontSize = 13.sp)
         }
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
             listOf("Сеть и видео", "Тест органов управления").forEachIndexed { index, title ->

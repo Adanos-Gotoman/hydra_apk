@@ -2,6 +2,7 @@ package com.example.myapplication
 
 import com.example.myapplication.ui.control.FpvVideoControlViewModel
 import com.example.myapplication.ui.control.FrequencyBand
+import com.example.myapplication.ui.control.ReceiverActions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -186,5 +187,33 @@ class FpvVideoControlViewModelTest {
                 assertEquals(before, viewModel.uiState.value)
             }
         }
+    }
+
+    @Test
+    fun selectingReceiverNeverReplaysPreviousFrequency() {
+        val sent = mutableListOf<Pair<String, Int>>()
+        val actions = ReceiverActions(viewModel) { id, mhz -> sent.add(id to mhz) }
+        viewModel.setTable("VRX-1", listOf(FrequencyBand("A", listOf(1120))), "Сова 1.2")
+        actions.manual("VRX-1", 1120)
+        actions.select("VRX-2", sharedVideo = false)
+        actions.select("VRX-1", sharedVideo = true)
+        assertEquals(listOf("VRX-1" to 1120, "VRX-1" to 0), sent)
+        assertEquals("A1 1120", viewModel.uiState.value.activeChannelText)
+    }
+
+    @Test
+    fun onlySendMatchingCellsFromCurrentReceiver() {
+        val sent = mutableListOf<Pair<String, Int>>()
+        val actions = ReceiverActions(viewModel) { id, mhz -> sent.add(id to mhz) }
+        viewModel.setTable("VRX-1", listOf(FrequencyBand("A", listOf(1120, 1160))), "Сова 1.2")
+        actions.channel("VRX-1", "A", 2, 1120)
+        actions.channel("VRX-1", "B", 1, 1120)
+        actions.manual("VRX-1", 1121)
+        actions.manual("VRX-2", 1120)
+        actions.channel("VRX-2", "A", 1, 1120)
+        actions.select("VRX-4", sharedVideo = true)
+        assertTrue(sent.isEmpty())
+        actions.channel("VRX-1", "A", 2, 1160)
+        assertEquals(listOf("VRX-1" to 1160), sent)
     }
 }
