@@ -27,6 +27,49 @@ public final class SdlTestActivity extends SDLActivity {
     private final int[] low = new int[6], high = new int[6];
     private boolean started;
     private TextView status, info, prompt;
+    private boolean testing;
+    private Button buttons;
+    private LinearLayout steps;
+    private void selectStep(int i) {
+        input.selectTest(i,SystemClock.elapsedRealtime(),usbState);
+        for(int j=0;j<steps.getChildCount();j++) {
+            Button b=(Button)steps.getChildAt(j);
+            b.setTextColor(j==i ? Color.BLACK : Color.WHITE);
+            b.setBackgroundColor(j==i ? 0xff58e4bd : 0xff253043);
+        }
+    }
+
+    private void toggleButtons() {
+        stopGuide();
+        testing=!testing;
+        showPanel(!testing);
+        toggle.setVisibility(testing ? View.GONE : View.VISIBLE);
+        identify.setVisibility(testing ? View.GONE : View.VISIBLE);
+        steps.setVisibility(testing ? View.VISIBLE : View.GONE);
+        buttons.setText(testing ? "Пульт" : "Кнопки");
+        info.setTextSize(testing ? 13 : 14);
+        scroll.scrollTo(0,0);
+        selectStep(testing ? 0 : -1);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (direct && approved && testing && hasWindowFocus() && event.getRepeatCount()==0 &&
+            (event.getAction()==KeyEvent.ACTION_DOWN || event.getAction()==KeyEvent.ACTION_UP)) {
+            InputDevice device=event.getDevice();
+            boolean gamepad=event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
+                KeyEvent.isGamepadButton(event.getKeyCode()) ||
+                (device!=null && (device.getVendorId()==0x2ca3 ||
+                    device.getName().toLowerCase(Locale.ROOT).contains("dji")));
+            if(gamepad && event.getKeyCode()!=KeyEvent.KEYCODE_BACK &&
+                !event.isPrintingKey()) {
+                input.androidButton(event.getKeyCode(),event.getScanCode(),event.getAction()==KeyEvent.ACTION_DOWN);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     private Button identify, toggle;
     private ScrollView scroll;
     private RemotePanel remote;
@@ -89,10 +132,14 @@ public final class SdlTestActivity extends SDLActivity {
                 prompt.setVisibility(View.VISIBLE);
             });
             bar.addView(identify);
+            buttons=new Button(this);
+            buttons.setText("Кнопки");
+            buttons.setOnClickListener(v -> toggleButtons());
+            bar.addView(buttons);
         }
         Button clear = new Button(this);
         clear.setText("Сбросить");
-        clear.setOnClickListener(v -> { if (direct) { stopGuide(); remote.cancelBinding(); input.reset(); } else { started = false; seen = 0; } });
+        clear.setOnClickListener(v -> { if (direct) { stopGuide(); remote.cancelBinding(); input.reset(); if(testing) selectStep(0); } else { started = false; seen = 0; } });
         bar.addView(clear);
         Button exit = new Button(this);
         exit.setText("Назад");
@@ -106,6 +153,18 @@ public final class SdlTestActivity extends SDLActivity {
             prompt = label(15, Color.rgb(151,204,255));
             prompt.setVisibility(View.GONE);
             panel.addView(prompt);
+            steps=new LinearLayout(this);
+            steps.setVisibility(View.GONE);
+            for(int i=0;i<Rm510Input.ButtonTest.STEPS.length;i++) {
+                final int index=i;
+                Button b=new Button(this);
+                b.setText(Rm510Input.ButtonTest.STEPS[i]);
+                b.setTextSize(12);
+                b.setAllCaps(false);
+                b.setOnClickListener(v -> selectStep(index));
+                steps.addView(b,new LinearLayout.LayoutParams(0,dp(40),1));
+            }
+            panel.addView(steps);
         }
         info = label(direct ? 14 : 15, Color.WHITE);
         info.setTypeface(Typeface.MONOSPACE);
@@ -161,6 +220,10 @@ public final class SdlTestActivity extends SDLActivity {
             Rm510Input.ViewData v = input.read(SystemClock.elapsedRealtime(), usbState);
             status.setTextColor(v.live ? Color.rgb(105,235,181) : Color.rgb(255,195,103));
             status.setText(v.status);
+            if(testing) {
+                info.setText(input.testReport()+"Выберите этап, затем нажмите кнопку или переведите переключатель.\nПовторный выбор перезапишет строку. Сначала 2 секунды покоя.");
+                return;
+            }
             if (guiding) {
                 String result = input.result();
                 if (result != null && v.live) {

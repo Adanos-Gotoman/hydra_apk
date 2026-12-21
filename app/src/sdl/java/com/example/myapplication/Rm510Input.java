@@ -90,6 +90,71 @@ final class Rm510Input {
     synchronized String result() { return guide == null ? null : guide.mapping(); }
     synchronized String prompt() { return guide == null ? "" : guide.prompt(); }
 
+    // Sample every USB packet, including pulses shorter than one display refresh.
+    static final class ButtonTest {
+        static final String[] STEPS = {"Покой", "C1", "C2", "H", "Pause", "C", "N", "S"};
+        private static final class Row {
+            int count, initial, changed, last, other, head, headChanged;
+            boolean started;
+            String android = "—";
+        }
+        private final Row[] rows = new Row[STEPS.length];
+        private int index = -1;
+
+        void clear() {
+            java.util.Arrays.fill(rows,null);
+            index = -1;
+        }
+        void select(int i, int mask, boolean fresh) {
+            if (i<0 || i>=rows.length) { index=-1; return; }
+            index=i;
+            Row r=rows[i]=new Row();
+            r.started=fresh;
+            r.initial=mask;
+        }
+        void packet(byte[] p) {
+            if(index<0) return;
+            Row r=rows[index];
+            if(p.length!=18 || p[0]!=2 || p[1]!=14) { r.other++; return; }
+            int mask=word(p,16);
+            if(!r.started) { r.initial=mask; r.started=true; }
+            if(r.count==0) r.head=word(p,2);
+            r.headChanged |= r.head ^ word(p,2);
+            r.changed |= r.initial ^ mask;
+            r.last=mask;
+            r.count++;
+        }
+        void key(int code, int scan, boolean down) {
+            if(index<0) return;
+            Row r=rows[index];
+            String id=code+"/"+scan;
+            if(down) r.android=id+" ↓";
+            else r.android=id+(r.android.equals(id+" ↓") ? " ↓↑" : " ↑");
+        }
+        String report() {
+            StringBuilder b=new StringBuilder("Тест     Кадры   Δ B    Итог   Δ 2–3   Прочие   Android key/scan\n");
+            for(int i=0;i<rows.length;i++) {
+                Row r=rows[i];
+                b.append(index==i ? "› " : "  ");
+                b.append(String.format(Locale.ROOT,"%-6s",STEPS[i]));
+                if(r==null) b.append("  ·");
+                else {
+                    if(r.count==0) b.append("     0     —      —       —  ");
+                    else b.append(String.format(Locale.ROOT,"%6d   %04X   %04X    %04X",r.count,r.changed,r.last,r.headChanged));
+                    b.append(String.format(Locale.ROOT,"   %6d   %s",r.other,r.android));
+                }
+                b.append('\n');
+            }
+            return b.toString();
+        }
+    }
+    private final ButtonTest test = new ButtonTest();
+    synchronized void selectTest(int i,long now,int usb) {
+        test.select(i,pressed,usb==1 && valid>0 && now-received<1000);
+    }
+    synchronized void androidButton(int code,int scan,boolean down) { test.key(code,scan,down); }
+    synchronized String testReport() { return test.report(); }
+
     private int packets, valid, pressed, seen, size;
     private long received;
     private final int[] raw = new int[6], low = new int[6], high = new int[6];
@@ -101,6 +166,7 @@ final class Rm510Input {
     }
 
     synchronized void accept(byte[] p, long now) {
+        test.packet(p);
         packets++;
         size = p.length;
         last = java.util.Arrays.copyOf(p, Math.min(18, size));
@@ -119,6 +185,7 @@ final class Rm510Input {
     }
 
     synchronized void reset() {
+        test.clear();
         guide = null;
         packets = valid = seen = pressed = size = 0;
         last = new byte[0];
