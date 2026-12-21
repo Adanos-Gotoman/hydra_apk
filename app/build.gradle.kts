@@ -17,13 +17,12 @@ val hydraDji = djiKey.isNotEmpty() || providers.gradleProperty("hydraDji").orNul
 // Android Studio asks CMake for the native model before preBuild runs.
 val sdl = rootProject.file(".hydra-sdl")
 val setup = rootProject.file("tools/setup_sdl.py")
-val header = file("src/sdl/cpp/rm510.h")
 val stamp = sdl.resolve(".hydra-prepared")
 val digest = MessageDigest.getInstance("SHA-256")
-listOf(setup, header).forEach { digest.update(it.readBytes()) }
+digest.update(setup.readBytes())
 val fingerprint = Base64.getEncoder().encodeToString(digest.digest())
 if (!stamp.isFile || stamp.readText() != fingerprint ||
-    !sdl.resolve("src/joystick/hidapi/rm510.h").isFile || !sdl.resolve("CMakeLists.txt").isFile) {
+    !sdl.resolve("src/joystick/hidapi/SDL_hidapi_xboxone.c").isFile || !sdl.resolve("CMakeLists.txt").isFile) {
     val windows = System.getProperty("os.name").startsWith("Windows")
     val venv = rootProject.file(if (windows) "firmware/.venv/Scripts/python.exe" else "firmware/.venv/bin/python")
     val python = when {

@@ -21,11 +21,10 @@ int main(int, char **) {
         return 2;
     }
     jclass clazz = env->GetObjectClass(activity);
-    jmethodID render = env->GetMethodID(clazz, "report", "(III[I)V");
-    jintArray axes = env->NewIntArray(6);
+    jmethodID render = env->GetMethodID(clazz, "report", "()V");
     SDL_Joystick *stick = nullptr;
     Uint64 next = 0;
-    bool running = render && axes;
+    bool running = render != nullptr;
     while (running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -39,6 +38,7 @@ int main(int, char **) {
         const Uint64 now = SDL_GetTicks();
         if (now >= next) {
             next = now + 50;
+            // Opening a matching device may start the Android HID reader.
             int count = 0;
             SDL_JoystickID *ids = SDL_GetJoysticks(&count);
             for (int i = 0; !stick && ids && i < count; ++i) {
@@ -52,21 +52,12 @@ int main(int, char **) {
                 } else SDL_CloseJoystick(candidate);
             }
             SDL_free(ids);
-            jint values[6] = {};
-            int mask = 0;
-            if (stick) {
-                for (int i = 0; i < 6; i++) values[i] = SDL_GetJoystickAxis(stick, i);
-                for (int i = 0; i < 16; i++) if (SDL_GetJoystickButton(stick, i)) mask |= 1 << i;
-            }
-            int frames = (int)SDL_GetNumberProperty(SDL_GetGlobalProperties(), "hydra.frames", 0);
-            env->SetIntArrayRegion(axes, 0, 6, values);
-            env->CallVoidMethod(activity, render, count, frames, stick ? mask : -1, axes);
+            env->CallVoidMethod(activity, render);
             if (env->ExceptionCheck()) { env->ExceptionClear(); break; }
         }
         SDL_Delay(5);
     }
     if (stick) SDL_CloseJoystick(stick);
-    env->DeleteLocalRef(axes);
     env->DeleteLocalRef(clazz);
     env->DeleteLocalRef(activity);
     SDL_DestroyWindow(window);

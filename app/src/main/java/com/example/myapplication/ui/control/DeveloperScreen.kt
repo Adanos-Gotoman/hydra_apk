@@ -61,12 +61,10 @@ internal fun DeveloperScreen(
                 }
                 val context = androidx.compose.ui.platform.LocalContext.current
                 var confirm by remember { mutableStateOf(false) }
-                var direct by remember { mutableStateOf(false) }
-                TextButton(onClick = { direct = false; confirm = true }) { Text("SDL3") }
-                TextButton(onClick = { direct = true; confirm = true }) { Text("USB v2") }
+                TextButton(onClick = { confirm = true }) { Text("USB v2") }
                 if (confirm) AlertDialog(
                     onDismissRequest = { confirm = false },
-                    title = { Text(if (direct) "USB v2 • Прямое чтение" else "SDL3 • Джойстик") },
+                    title = { Text("USB v2 • Прямое чтение") },
                     text = { Text("Выключите дрон и отсоедините передатчики. SDL может временно отключить системный драйвер xpad от 2CA3:1501. Штатные кнопки могут перестать работать. После теста перезагрузите пульт и проверьте его в DJI Pilot 2.") },
                     confirmButton = {
                         TextButton(onClick = {
@@ -74,8 +72,7 @@ internal fun DeveloperScreen(
                             source = InputSource.ANDROID
                             context.startActivity(android.content.Intent()
                                 .setClassName(context, "com.example.myapplication.SdlTestActivity")
-                                .putExtra("bench", true)
-                                .putExtra("direct", direct))
+                                .putExtra("bench", true))
                         }) { Text("Запустить тест") }
                     },
                     dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } }

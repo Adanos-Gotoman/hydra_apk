@@ -1,7 +1,6 @@
 """Prepare the pinned SDL tree in a private build dependency directory."""
 from pathlib import Path
 import subprocess
-import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / ".hydra-sdl"
@@ -106,20 +105,12 @@ def prepare():
     }
     joystick->nbuttons = 11;""")
     modify(xbox, "        if (ctx->descriptor) {\n            if (!joystick) {", "        if (" + target + """) {
-            HydraReport report;
-            if (joystick && hydra_decode(data, size, &report)) {
-                Uint64 now = SDL_GetTicksNS();
-                SDL_PropertiesID props = SDL_GetGlobalProperties();
-                for (int i = 0; i < 6; ++i) SDL_SendJoystickAxis(now, joystick, (Uint8)i, report.axes[i]);
-                for (int i = 0; i < 16; ++i) SDL_SendJoystickButton(now, joystick, (Uint8)i, (report.buttons & (1u << i)) != 0);
-                SDL_SetNumberProperty(props, "hydra.frames", SDL_GetNumberProperty(props, "hydra.frames", 0) + 1);
-            }
+            // The Java USB reader already delivered this report to Rm510Input.
+            // Never interpret compact reports as Xbox protocol messages.
             continue;
         }
         if (ctx->descriptor) {
             if (!joystick) {""")
-    modify(xbox, '#include "SDL_internal.h"', '#include "SDL_internal.h"\n#include "rm510.h"')
-    shutil.copyfile(ROOT / "app/src/sdl/cpp/rm510.h", SRC / HID / "rm510.h")
 
 
 if __name__ == "__main__":
