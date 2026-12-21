@@ -1,4 +1,6 @@
 import java.util.Properties
+import java.security.MessageDigest
+import java.util.Base64
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,15 +9,39 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.plugin.serialization)
 }
 
-val hydraDji = providers.gradleProperty("hydraDji").orNull == "true"
-val hydraSdl = providers.gradleProperty("hydraSdl").orNull == "true"
-require(!hydraSdl || !hydraDji) { "Build SDL and DJI SDK diagnostics separately" }
-val djiKey = if (hydraDji) {
-    val props = Properties()
-    val local = rootProject.file("local.properties")
-    if (local.isFile) local.inputStream().use { props.load(it) }
-    props.getProperty("DJI_APP_KEY", "").trim()
-} else ""
+val local = Properties()
+rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { local.load(it) }
+val djiKey = local.getProperty("DJI_APP_KEY", "").trim()
+val hydraDji = djiKey.isNotEmpty() || providers.gradleProperty("hydraDji").orNull == "true"
+
+// Android Studio asks CMake for the native model before preBuild runs.
+val sdl = rootProject.file(".hydra-sdl")
+val setup = rootProject.file("tools/setup_sdl.py")
+val header = file("src/sdl/cpp/rm510.h")
+val stamp = sdl.resolve(".hydra-prepared")
+val digest = MessageDigest.getInstance("SHA-256")
+listOf(setup, header).forEach { digest.update(it.readBytes()) }
+val fingerprint = Base64.getEncoder().encodeToString(digest.digest())
+if (!stamp.isFile || stamp.readText() != fingerprint ||
+    !sdl.resolve("src/joystick/hidapi/rm510.h").isFile || !sdl.resolve("CMakeLists.txt").isFile) {
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    val venv = rootProject.file(if (windows) "firmware/.venv/Scripts/python.exe" else "firmware/.venv/bin/python")
+    val python = when {
+        venv.isFile -> listOf(venv.absolutePath)
+        windows -> listOf("py", "-3")
+        else -> listOf("python3")
+    }
+    val rootDirForSetup = rootProject.projectDir
+    val preparation = providers.exec {
+        workingDir(rootDirForSetup)
+        commandLine(python + setup.absolutePath)
+        isIgnoreExitValue = true
+    }
+    check(preparation.result.get().exitValue == 0) {
+        "SDL setup failed. Check Git, Python 3 and GitHub access. " + preparation.standardError.asText.get()
+    }
+    stamp.writeText(fingerprint)
+}
 
 android.sourceSets.named("main") {
     kotlin.srcDir(if (hydraDji) "src/dji/kotlin" else "src/plain/kotlin")
@@ -28,16 +54,15 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (hydraSdl) "com.adanos.hydra.sdl" else if (hydraDji) "com.adanos.hydra" else "com.example.myapplication"
+        applicationId = "com.example.myapplication"
         if (hydraDji) {
-            ndk.abiFilters += "arm64-v8a"
             manifestPlaceholders["DJI_APP_KEY"] = djiKey.ifEmpty { "HYDRA_NO_KEY" }
         }
-        if (hydraSdl) ndk.abiFilters += "arm64-v8a"
+        ndk.abiFilters += "arm64-v8a"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -53,20 +78,13 @@ android {
         }
         packaging.resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
     }
-    if (hydraSdl) {
-        val sdl = rootProject.file(".hydra-sdl")
-        require(sdl.resolve("src/joystick/hidapi/rm510.h").isFile) { "Run python tools/setup_sdl.py first" }
-        ndkVersion = "27.2.12479018"
-        sourceSets.getByName("main").java.srcDirs("src/sdl/java", sdl.resolve("android-project/app/src/main/java"))
-        listOf("debug", "release").forEach {
-            sourceSets.getByName(it).manifest.srcFile("src/sdl/AndroidManifest.xml")
-        }
-        packaging.jniLibs.useLegacyPackaging = true
-        externalNativeBuild {
-            cmake {
-                path = file("src/sdl/cpp/CMakeLists.txt")
-                version = "3.22.1"
-            }
+    ndkVersion = "27.2.12479018"
+    sourceSets.getByName("main").java.srcDirs("src/sdl/java", sdl.resolve("android-project/app/src/main/java"))
+    packaging.jniLibs.useLegacyPackaging = true
+    externalNativeBuild {
+        cmake {
+            path = file("src/sdl/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
     buildTypes {

@@ -2,6 +2,7 @@ package com.example.myapplication.ui.control
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +51,8 @@ internal fun DeveloperScreen(
             var source by remember { mutableStateOf(InputSource.ANDROID) }
             val usb = remember { InputMonitor() }
             val sdk = remember { InputMonitor() }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 for (choice in InputSource.entries) {
                     if (choice == InputSource.SDK && !hasDjiSdk) continue
                     TextButton(onClick = { source = choice }) {
@@ -58,28 +60,26 @@ internal fun DeveloperScreen(
                     }
                 }
                 val context = androidx.compose.ui.platform.LocalContext.current
-                if (context.packageName == "com.adanos.hydra.sdl") {
-                    var confirm by remember { mutableStateOf(false) }
-                    var direct by remember { mutableStateOf(false) }
-                    TextButton(onClick = { direct = false; confirm = true }) { Text("SDL3") }
-                    TextButton(onClick = { direct = true; confirm = true }) { Text("USB v2") }
-                    if (confirm) AlertDialog(
-                        onDismissRequest = { confirm = false },
-                        title = { Text(if (direct) "USB v2 • Прямое чтение" else "SDL3 • Джойстик") },
-                        text = { Text("Выключите дрон и отсоедините передатчики. SDL может временно отключить системный драйвер xpad от 2CA3:1501. Штатные кнопки могут перестать работать. После теста перезагрузите пульт и проверьте его в DJI Pilot 2.") },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                confirm = false
-                                source = InputSource.ANDROID
-                                context.startActivity(android.content.Intent()
-                                    .setClassName(context, "com.example.myapplication.SdlTestActivity")
-                                    .putExtra("bench", true)
-                                    .putExtra("direct", direct))
-                            }) { Text("Запустить тест") }
-                        },
-                        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } }
-                    )
-                }
+                var confirm by remember { mutableStateOf(false) }
+                var direct by remember { mutableStateOf(false) }
+                TextButton(onClick = { direct = false; confirm = true }) { Text("SDL3") }
+                TextButton(onClick = { direct = true; confirm = true }) { Text("USB v2") }
+                if (confirm) AlertDialog(
+                    onDismissRequest = { confirm = false },
+                    title = { Text(if (direct) "USB v2 • Прямое чтение" else "SDL3 • Джойстик") },
+                    text = { Text("Выключите дрон и отсоедините передатчики. SDL может временно отключить системный драйвер xpad от 2CA3:1501. Штатные кнопки могут перестать работать. После теста перезагрузите пульт и проверьте его в DJI Pilot 2.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirm = false
+                            source = InputSource.ANDROID
+                            context.startActivity(android.content.Intent()
+                                .setClassName(context, "com.example.myapplication.SdlTestActivity")
+                                .putExtra("bench", true)
+                                .putExtra("direct", direct))
+                        }) { Text("Запустить тест") }
+                    },
+                    dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } }
+                )
                 when (source) {
                     InputSource.USB -> RcUsbStatus(usb)
                     InputSource.SDK -> DjiStatus(sdk)

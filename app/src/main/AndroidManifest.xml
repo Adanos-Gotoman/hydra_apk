@@ -38,6 +38,10 @@
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name="com.example.myapplication.SdlTestActivity"
+            android:exported="false" android:process=":sdl"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|screenLayout|uiMode|navigation|density"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
     </application>
-
 </manifest>
