@@ -18,5 +18,36 @@ public class Rm510InputTest {
         assert !input.read(1005,1).live && !input.read(7,-2).live;
         input.reset();
         assert !input.read(8,1).live && !input.read(8,1).details.contains("B15");
+        Rm510Input.Guide g = new Rm510Input.Guide();
+        int[] a = {1024,1024,1024,1024,1024,1024};
+        long t=0;
+        for (int i=0; i<4; i++) g.sample(a,t+=100);
+        a[0]=a[1]=1684;
+        g.sample(a,t+=100);
+        assert g.prompt().contains("нескольким");
+        a[0]=a[1]=1024;
+        for (int i=0; i<4; i++) g.sample(a,t+=100);
+        a[0]=1684;
+        g.sample(a,t+=100);
+        g.sample(a,t+=500);
+        assert g.prompt().startsWith("1/6");
+        a[0]=1024;
+        for (int i=0; i<4; i++) g.sample(a,t+=100);
+        for (int k=0;k<6;k++) {
+            if (k==1) {
+                a[5]=364;
+                g.sample(a,t+=100);
+                assert g.prompt().contains("уже определена");
+                a[5]=1024;
+                for (int i=0; i<4; i++) g.sample(a,t+=100);
+            }
+            a[5-k]=k%2==0?364:1684;
+            for (int i=0; i<4; i++) g.sample(a,t+=100);
+            assert g.mapping()==null;
+            a[5-k]=1024;
+            for (int i=0; i<4; i++) g.sample(a,t+=100);
+        }
+        assert g.mapping().contains("Левый стик вправо  →  A5 (−)");
+        assert g.mapping().contains("Правое колесо вправо  →  A0 (+)");
     }
 }

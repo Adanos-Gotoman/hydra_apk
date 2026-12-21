@@ -4,6 +4,89 @@ import java.util.Locale;
 
 // One producer (SDL's USB reader), one observer (bench UI).
 final class Rm510Input {
+    // Diagnostic labels only. Signed one-based indices encode axis and direction.
+    static final class Guide {
+        static final String[] instructions = {
+            "Левый стик вправо", "Левый стик вверх", "Правый стик вправо",
+            "Правый стик вверх", "Левое колесо вправо", "Правое колесо вправо"
+        };
+        private final int[] draft = new int[6];
+        private int step, candidate;
+        private long since = -1, last = -1;
+        private boolean ready, returning;
+        private String hint = "Отпустите стики и колёса";
+
+        void interrupt() {
+            candidate = 0;
+            since = last = -1;
+            ready = returning = false;
+            hint = "Верните всё в центр";
+        }
+
+        void sample(int[] raw, long now) {
+            if (step == 6) return;
+            if (last >= 0 && now - last > 200) interrupt();
+            last = now;
+            int moving = 0, selected = 0;
+            for (int i=0; i<6; i++) {
+                int d = raw[i]-1024;
+                if (Math.abs(d)>60) moving++;
+                if (Math.abs(d)>=400) selected = d>0 ? i+1 : -i-1;
+            }
+            if (!ready || returning) {
+                if (moving != 0) { since = -1; return; }
+                if (since < 0) since = now;
+                if (now-since < 250) return;
+                if (returning) draft[step++] = candidate;
+                returning = false;
+                ready = true;
+                since = -1;
+                candidate = 0;
+                hint = "Удерживайте до подсказки";
+                return;
+            }
+            if (moving > 1) {
+                interrupt();
+                hint = "Движение по нескольким осям. Верните всё в центр";
+                return;
+            }
+            if (selected == 0) { since = -1; candidate = 0; return; }
+            for (int used : draft) if (Math.abs(used)==Math.abs(selected)) {
+                interrupt();
+                hint = "Эта ось уже определена. Верните всё в центр";
+                return;
+            }
+            if (candidate != selected) { candidate = selected; since = now; }
+            if (now-since >= 250) {
+                returning = true;
+                since = -1;
+                hint = "Отпустите и верните в центр";
+            }
+        }
+
+        String prompt() {
+            if (step==6) return "Все оси определены";
+            return (step+1)+"/6   "+instructions[step]+"\n"+hint;
+        }
+
+        String mapping() {
+            if (step!=6) return null;
+            StringBuilder result = new StringBuilder();
+            for (int i=0; i<6; i++) {
+                int v=draft[i];
+                result.append(instructions[i]).append("  →  A").append(Math.abs(v)-1)
+                    .append(v>0 ? " (+)" : " (−)").append('\n');
+            }
+            return result.toString();
+        }
+    }
+
+    private Guide guide;
+    synchronized void begin() { guide = new Guide(); }
+    synchronized void cancel() { guide = null; }
+    synchronized String result() { return guide == null ? null : guide.mapping(); }
+    synchronized String prompt() { return guide == null ? "" : guide.prompt(); }
+
     private int packets, valid, pressed, seen, size;
     private long received;
     private final int[] raw = new int[6], low = new int[6], high = new int[6];
@@ -26,12 +109,14 @@ final class Rm510Input {
             low[i] = freshRange ? raw[i] : Math.min(low[i], raw[i]);
             high[i] = freshRange ? raw[i] : Math.max(high[i], raw[i]);
         }
+        if (guide != null) guide.sample(raw, now);
         freshRange = false;
         pressed = word(p,16);
         seen |= pressed;
     }
 
     synchronized void reset() {
+        guide = null;
         packets = valid = seen = pressed = size = 0;
         last = new byte[0];
         freshRange = true;

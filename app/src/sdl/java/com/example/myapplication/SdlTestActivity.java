@@ -26,7 +26,18 @@ public final class SdlTestActivity extends SDLActivity {
     private long changed, logged;
     private final int[] low = new int[6], high = new int[6];
     private boolean started;
-    private TextView status, info;
+    private TextView status, info, prompt;
+    private Button identify;
+    private boolean guiding;
+    private String saved = "";
+    private static final String MAP_KEY = "rm510.axisLabels.v1";
+
+    private void stopGuide() {
+        input.cancel();
+        guiding = false;
+        identify.setText("Оси");
+        prompt.setVisibility(View.GONE);
+    }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private TextView label(int size, int color) {
         TextView t = new TextView(this);
@@ -51,9 +62,22 @@ public final class SdlTestActivity extends SDLActivity {
         TextView title = label(17, Color.WHITE);
         title.setText(direct ? "DJI RM510   /   USB v2" : "SDL 3.4.2   /   DJI RM510   •   2CA3:1501");
         bar.addView(title, new LinearLayout.LayoutParams(0,-2,1));
+        if (direct) {
+            saved = getPreferences(MODE_PRIVATE).getString(MAP_KEY, "");
+            identify = new Button(this);
+            identify.setText("Оси");
+            identify.setOnClickListener(v -> {
+                if (guiding) { stopGuide(); return; }
+                input.begin();
+                guiding = true;
+                identify.setText("Отмена");
+                prompt.setVisibility(View.VISIBLE);
+            });
+            bar.addView(identify);
+        }
         Button clear = new Button(this);
         clear.setText("Сбросить");
-        clear.setOnClickListener(v -> { if (direct) input.reset(); else { started = false; seen = 0; } });
+        clear.setOnClickListener(v -> { if (direct) { stopGuide(); input.reset(); } else { started = false; seen = 0; } });
         bar.addView(clear);
         Button exit = new Button(this);
         exit.setText("Назад");
@@ -63,6 +87,11 @@ public final class SdlTestActivity extends SDLActivity {
         status = label(15, Color.rgb(255,195,103));
         status.setText("Запуск SDL…");
         panel.addView(status);
+        if (direct) {
+            prompt = label(15, Color.rgb(151,204,255));
+            prompt.setVisibility(View.GONE);
+            panel.addView(prompt);
+        }
         info = label(direct ? 14 : 15, Color.WHITE);
         info.setTypeface(Typeface.MONOSPACE);
         info.setPadding(0,dp(8),0,dp(8));
@@ -74,7 +103,7 @@ public final class SdlTestActivity extends SDLActivity {
 
     public void report(int devices, int frames, int buttons, int[] axes) {
         if (direct) {
-            reportDirect(devices, frames, buttons);
+            reportDirect();
             return;
         }
         int[] values = axes.clone();
@@ -107,14 +136,24 @@ public final class SdlTestActivity extends SDLActivity {
         });
     }
 
-    private void reportDirect(int devices, int frames, int buttons) {
+    private void reportDirect() {
         runOnUiThread(() -> {
             if (isFinishing() || status == null) return;
             Rm510Input.ViewData v = input.read(SystemClock.elapsedRealtime(), usbState);
             status.setTextColor(v.live ? Color.rgb(105,235,181) : Color.rgb(255,195,103));
             status.setText(v.status);
-            info.setText(v.details + "\nSDL   устройств " + devices + "   RM510 " +
-                (buttons >= 0 ? "открыт" : "не открыт") + "   кадров " + frames);
+            if (guiding) {
+                String result = input.result();
+                if (result != null && v.live) {
+                    saved = result;
+                    getPreferences(MODE_PRIVATE).edit().putString(MAP_KEY, saved).apply();
+                    stopGuide();
+                } else {
+                    prompt.setText(v.live ? input.prompt() : "Ожидание свежих данных USB");
+                }
+            }
+            String mapping = saved.isEmpty() || guiding ? "" : "Сохранённые оси RM510B\n" + saved;
+            info.setText(mapping + v.details);
         });
     }
 
