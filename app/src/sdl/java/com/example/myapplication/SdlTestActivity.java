@@ -157,12 +157,12 @@ public final class SdlTestActivity extends SDLActivity {
             steps.setVisibility(View.GONE);
             for(int i=0;i<Rm510Input.ButtonTest.STEPS.length;i++) {
                 final int index=i;
-                Button b=new Button(this);
-                b.setText(Rm510Input.ButtonTest.STEPS[i]);
-                b.setTextSize(12);
-                b.setAllCaps(false);
-                b.setOnClickListener(v -> selectStep(index));
-                steps.addView(b,new LinearLayout.LayoutParams(0,dp(40),1));
+                Button stepButton=new Button(this);
+                stepButton.setText(Rm510Input.ButtonTest.STEPS[i]);
+                stepButton.setTextSize(12);
+                stepButton.setAllCaps(false);
+                stepButton.setOnClickListener(v -> selectStep(index));
+                steps.addView(stepButton,new LinearLayout.LayoutParams(0,dp(40),1));
             }
             panel.addView(steps);
         }
