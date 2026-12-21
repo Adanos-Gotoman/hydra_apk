@@ -12,6 +12,10 @@ public class Rm510InputTest {
         p[16]=p[17]=0;
         input.accept(p,5);
         var v=input.read(6,1);
+        assert v.deflection(2)==1f/660 && v.deflection(-2)==-1f/660;
+        assert v.deflection(6)==1f && v.deflection(-4)==1f;
+        assert v.pressed==0 && v.seen==0x8001;
+        assert input.read(1005,1).deflection(6)==0;
         assert v.live && v.status.contains("USB 4") && v.status.contains("RM510 2");
         assert v.details.contains("B0 B15") && v.details.contains("65535");
         assert v.details.replaceAll(" +"," ").contains("A0 1034 1024 1034 10");

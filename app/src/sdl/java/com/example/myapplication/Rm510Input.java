@@ -84,6 +84,9 @@ final class Rm510Input {
     private Guide guide;
     synchronized void begin() { guide = new Guide(); }
     synchronized void cancel() { guide = null; }
+    synchronized int[] completedAxes() {
+        return guide != null && guide.step==6 ? guide.draft.clone() : null;
+    }
     synchronized String result() { return guide == null ? null : guide.mapping(); }
     synchronized String prompt() { return guide == null ? "" : guide.prompt(); }
 
@@ -143,13 +146,23 @@ final class Rm510Input {
         }
         b.append("Нажаты     ").append(live ? names(pressed) : "—");
         b.append("\nЗамечены   ").append(names(seen));
-        return new ViewData(live, state+"  •  USB "+packets+"  •  "+size+" Б  •  RM510 "+valid, b.toString());
+        return new ViewData(live, state+"  •  USB "+packets+"  •  "+size+" Б  •  RM510 "+valid, b.toString(), raw, pressed, seen);
     }
 
     static final class ViewData {
         final boolean live;
         final String status, details;
-        ViewData(boolean live, String status, String details) {
+        final int[] raw;
+        final int pressed, seen;
+        float deflection(int id) {
+            if (!live || id==0 || id < -6 || id>6) return 0f;
+            float d = (raw[Math.abs(id)-1]-1024)/660f;
+            return Math.max(-1f,Math.min(1f, id<0 ? -d : d));
+        }
+        ViewData(boolean live, String status, String details, int[] raw, int pressed, int seen) {
+            this.raw=raw.clone();
+            this.pressed=live ? pressed : 0;
+            this.seen=seen;
             this.live = live;
             this.status = status;
             this.details = details;

@@ -27,12 +27,21 @@ public final class SdlTestActivity extends SDLActivity {
     private final int[] low = new int[6], high = new int[6];
     private boolean started;
     private TextView status, info, prompt;
-    private Button identify;
+    private Button identify, toggle;
+    private ScrollView scroll;
+    private RemotePanel remote;
+    private void showPanel(boolean show) {
+        remote.cancelBinding();
+        remote.setVisibility(show ? View.VISIBLE : View.GONE);
+        scroll.setVisibility(show ? View.GONE : View.VISIBLE);
+        toggle.setText(show ? "Данные" : "Пульт");
+    }
     private boolean guiding;
     private String saved = "";
     private static final String MAP_KEY = "rm510.axisLabels.v1";
 
     private void stopGuide() {
+        remote.setEnabled(true);
         input.cancel();
         guiding = false;
         identify.setText("Оси");
@@ -64,10 +73,16 @@ public final class SdlTestActivity extends SDLActivity {
         bar.addView(title, new LinearLayout.LayoutParams(0,-2,1));
         if (direct) {
             saved = getPreferences(MODE_PRIVATE).getString(MAP_KEY, "");
+            remote = new RemotePanel(this, getPreferences(MODE_PRIVATE));
+            toggle = new Button(this);
+            toggle.setOnClickListener(v -> showPanel(remote.getVisibility()!=View.VISIBLE));
+            bar.addView(toggle);
             identify = new Button(this);
             identify.setText("Оси");
             identify.setOnClickListener(v -> {
                 if (guiding) { stopGuide(); return; }
+                remote.cancelBinding();
+                remote.setEnabled(false);
                 input.begin();
                 guiding = true;
                 identify.setText("Отмена");
@@ -77,7 +92,7 @@ public final class SdlTestActivity extends SDLActivity {
         }
         Button clear = new Button(this);
         clear.setText("Сбросить");
-        clear.setOnClickListener(v -> { if (direct) { stopGuide(); input.reset(); } else { started = false; seen = 0; } });
+        clear.setOnClickListener(v -> { if (direct) { stopGuide(); remote.cancelBinding(); input.reset(); } else { started = false; seen = 0; } });
         bar.addView(clear);
         Button exit = new Button(this);
         exit.setText("Назад");
@@ -95,9 +110,13 @@ public final class SdlTestActivity extends SDLActivity {
         info = label(direct ? 14 : 15, Color.WHITE);
         info.setTypeface(Typeface.MONOSPACE);
         info.setPadding(0,dp(8),0,dp(8));
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.addView(info);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1,0,1));
+        if (direct) {
+            panel.addView(remote, new LinearLayout.LayoutParams(-1,0,1));
+            showPanel(true);
+        }
         addContentView(panel, new ViewGroup.LayoutParams(-1,-1));
     }
 
@@ -146,11 +165,19 @@ public final class SdlTestActivity extends SDLActivity {
                 String result = input.result();
                 if (result != null && v.live) {
                     saved = result;
-                    getPreferences(MODE_PRIVATE).edit().putString(MAP_KEY, saved).apply();
+                    int[] ids = input.completedAxes();
+                    android.content.SharedPreferences.Editor e = getPreferences(MODE_PRIVATE).edit();
+                    for (int i=0; i<6; i++) e.putInt("axis.v1."+i,ids[i]);
+                    e.putString(MAP_KEY, saved).apply();
+                    remote.reload();
                     stopGuide();
                 } else {
                     prompt.setText(v.live ? input.prompt() : "Ожидание свежих данных USB");
                 }
+            }
+            if (remote.getVisibility()==View.VISIBLE) {
+                remote.update(v);
+                return;
             }
             String mapping = saved.isEmpty() || guiding ? "" : "Сохранённые оси RM510B\n" + saved;
             info.setText(mapping + v.details);
